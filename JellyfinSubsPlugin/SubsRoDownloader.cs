@@ -140,13 +140,7 @@ public sealed class SubsRoDownloader : ISubtitleProvider
             {
                 Format = GetSubtitleFormat(subtitleContent.FileName),
                 Language = language,
-                Stream = new MemoryStream(
-                    SubtitleEncoding.EnsureUtf8(
-                        subtitleContent.FileName,
-                        subtitleContent.Content,
-                        _logger
-                    )
-                ),
+                Stream = new MemoryStream(subtitleContent.Content),
             };
         }
         finally
