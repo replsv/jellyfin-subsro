@@ -140,7 +140,13 @@ public sealed class SubsRoDownloader : ISubtitleProvider
             {
                 Format = GetSubtitleFormat(subtitleContent.FileName),
                 Language = language,
-                Stream = new MemoryStream(subtitleContent.Content),
+                Stream = new MemoryStream(
+                    SubtitleEncoding.EnsureUtf8(
+                        subtitleContent.FileName,
+                        subtitleContent.Content,
+                        _logger
+                    )
+                ),
             };
         }
         finally
@@ -163,105 +169,151 @@ public sealed class SubsRoDownloader : ISubtitleProvider
             request.SeriesName
         );
 
-        var apiKey = GetApiKey();
-        if (string.IsNullOrEmpty(apiKey))
-        {
-            _logger.LogWarning("Subs.ro: API key not configured - cannot search for subtitles");
-            return Array.Empty<RemoteSubtitleInfo>();
-        }
-
-        _logger.LogInformation("Subs.ro: API key is configured, proceeding with search");
-
-        var language = NormalizeLanguage(request.Language);
-        var results = new List<RemoteSubtitleInfo>();
-
         try
         {
-            // For episodes Jellyfin passes the episode's own provider ids and title,
-            // but subs.ro indexes TV subtitles by series, so search with the series' data.
-            var series =
-                request.ContentType == VideoContentType.Episode ? ResolveSeries(request) : null;
+            var ranked = await SearchRankedAsync(request, cancellationToken).ConfigureAwait(false);
 
-            var imdbId =
-                series?.GetProviderId(MetadataProvider.Imdb)
-                ?? request.GetProviderId(MetadataProvider.Imdb);
-            if (!string.IsNullOrEmpty(imdbId))
+            // Jellyfin's automatic download only takes results marked as a perfect match, so
+            // mark the best one when it fits the file well enough.
+            var minScore = SubsRoPlugin.Instance?.Configuration.MinMatchScore ?? 0;
+            if (ranked.Count > 0 && ranked[0].Score >= minScore)
             {
-                _logger.LogDebug("Searching by IMDb ID: {ImdbId}", imdbId);
-
-                var searchResponse = await _apiV1
-                    .SearchSubtitlesAsync("imdbid", imdbId, language, apiKey, cancellationToken)
-                    .ConfigureAwait(false);
-
-                if (searchResponse?.Items != null && searchResponse.Items.Count > 0)
-                {
-                    results.AddRange(
-                        searchResponse.Items.ToRemoteSubtitleInfo(request, Name, _logger)
-                    );
-                    _logger.LogDebug("Found {Count} subtitles by IMDb ID", results.Count);
-                    _logger.LogInformation(
-                        "Subs.ro: Returning {Count} subtitle results",
-                        results.Count
-                    );
-                    return results;
-                }
+                ranked[0].Info.IsHashMatch = true;
             }
 
-            var tmdbId =
-                series?.GetProviderId(MetadataProvider.Tmdb)
-                ?? request.GetProviderId(MetadataProvider.Tmdb);
-            if (!string.IsNullOrEmpty(tmdbId))
-            {
-                _logger.LogDebug("Searching by TMDb ID: {TmdbId}", tmdbId);
-
-                var searchResponse = await _apiV1
-                    .SearchSubtitlesAsync("tmdbid", tmdbId, language, apiKey, cancellationToken)
-                    .ConfigureAwait(false);
-
-                if (searchResponse?.Items != null && searchResponse.Items.Count > 0)
-                {
-                    results.AddRange(
-                        searchResponse.Items.ToRemoteSubtitleInfo(request, Name, _logger)
-                    );
-                    _logger.LogDebug("Found {Count} subtitles by TMDb ID", results.Count);
-                    _logger.LogInformation(
-                        "Subs.ro: Returning {Count} subtitle results",
-                        results.Count
-                    );
-                    return results;
-                }
-            }
-
-            var title =
-                request.ContentType == VideoContentType.Episode
-                    ? series?.Name ?? request.SeriesName
-                    : request.Name;
-
-            if (!string.IsNullOrEmpty(title))
-            {
-                _logger.LogDebug("Searching by title: {Title}", title);
-
-                var searchResponse = await _apiV1
-                    .SearchSubtitlesAsync("title", title, language, apiKey, cancellationToken)
-                    .ConfigureAwait(false);
-
-                if (searchResponse?.Items != null)
-                {
-                    results.AddRange(
-                        searchResponse.Items.ToRemoteSubtitleInfo(request, Name, _logger)
-                    );
-                }
-            }
-
-            _logger.LogDebug("Found {Count} subtitles", results.Count);
-            _logger.LogInformation("Subs.ro: Returning {Count} subtitle results", results.Count);
-            return results;
+            _logger.LogInformation("Subs.ro: Returning {Count} subtitle results", ranked.Count);
+            return ranked.Select(r => r.Info).ToList();
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Subs.ro: Error searching for subtitles");
             return Array.Empty<RemoteSubtitleInfo>();
         }
+    }
+
+    /// <summary>
+    /// Searches subs.ro and returns results best match first. Results that cannot fit the
+    /// episode (wrong season, episode missing from the pack) are left out.
+    /// </summary>
+    /// <param name="request">The search request.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The ranked results.</returns>
+    /// <exception cref="QuotaExceededException">The API quota is used up.</exception>
+    internal async Task<List<RankedSubtitle>> SearchRankedAsync(
+        SubtitleSearchRequest request,
+        CancellationToken cancellationToken
+    )
+    {
+        var apiKey = GetApiKey();
+        if (string.IsNullOrEmpty(apiKey))
+        {
+            _logger.LogWarning("Subs.ro: API key not configured - cannot search for subtitles");
+            return [];
+        }
+
+        var items = await SearchItemsAsync(request, apiKey, cancellationToken)
+            .ConfigureAwait(false);
+
+        var isEpisode = request.ContentType == VideoContentType.Episode;
+        var mediaFileName = string.IsNullOrEmpty(request.MediaPath)
+            ? null
+            : Path.GetFileNameWithoutExtension(request.MediaPath);
+
+        var scored = items
+            .Select(item =>
+                (
+                    Item: item,
+                    Score: SubtitleScorer.Score(
+                        item,
+                        mediaFileName,
+                        request.ProductionYear,
+                        isEpisode ? request.ParentIndexNumber : null,
+                        isEpisode ? request.IndexNumber : null
+                    )
+                )
+            )
+            .Where(s => s.Score >= 0)
+            .OrderByDescending(s => s.Score)
+            .ThenByDescending(s => s.Item.CreatedAt)
+            .ToList();
+
+        var ranked = new List<RankedSubtitle>();
+        foreach (var (item, score) in scored)
+        {
+            // Mapping also applies the season filter, so it may return nothing for an item
+            var info = new List<SubtitleItem> { item }
+                .ToRemoteSubtitleInfo(request, Name, _logger)
+                .FirstOrDefault();
+            if (info != null)
+            {
+                info.Comment = $"{item.Description} (match score {score})";
+                ranked.Add(new RankedSubtitle(info, item, score));
+            }
+        }
+
+        return ranked;
+    }
+
+    private async Task<List<SubtitleItem>> SearchItemsAsync(
+        SubtitleSearchRequest request,
+        string apiKey,
+        CancellationToken cancellationToken
+    )
+    {
+        var language = NormalizeLanguage(request.Language);
+
+        // For episodes Jellyfin passes the episode's own provider ids and title,
+        // but subs.ro indexes TV subtitles by series, so search with the series' data.
+        var series =
+            request.ContentType == VideoContentType.Episode ? ResolveSeries(request) : null;
+
+        var imdbId =
+            series?.GetProviderId(MetadataProvider.Imdb)
+            ?? request.GetProviderId(MetadataProvider.Imdb);
+        if (!string.IsNullOrEmpty(imdbId))
+        {
+            _logger.LogDebug("Searching by IMDb ID: {ImdbId}", imdbId);
+            var response = await _apiV1
+                .SearchSubtitlesAsync("imdbid", imdbId, language, apiKey, cancellationToken)
+                .ConfigureAwait(false);
+            if (response?.Items is { Count: > 0 })
+            {
+                return response.Items;
+            }
+        }
+
+        var tmdbId =
+            series?.GetProviderId(MetadataProvider.Tmdb)
+            ?? request.GetProviderId(MetadataProvider.Tmdb);
+        if (!string.IsNullOrEmpty(tmdbId))
+        {
+            _logger.LogDebug("Searching by TMDb ID: {TmdbId}", tmdbId);
+            var response = await _apiV1
+                .SearchSubtitlesAsync("tmdbid", tmdbId, language, apiKey, cancellationToken)
+                .ConfigureAwait(false);
+            if (response?.Items is { Count: > 0 })
+            {
+                return response.Items;
+            }
+        }
+
+        var title =
+            request.ContentType == VideoContentType.Episode
+                ? series?.Name ?? request.SeriesName
+                : request.Name;
+        if (!string.IsNullOrEmpty(title))
+        {
+            _logger.LogDebug("Searching by title: {Title}", title);
+            var response = await _apiV1
+                .SearchSubtitlesAsync("title", title, language, apiKey, cancellationToken)
+                .ConfigureAwait(false);
+            if (response?.Items != null)
+            {
+                return response.Items;
+            }
+        }
+
+        return [];
     }
 
     private Series? ResolveSeries(SubtitleSearchRequest request)
@@ -381,7 +433,7 @@ public sealed class SubsRoDownloader : ISubtitleProvider
         return language.ToLowerInvariant() switch
         {
             // Romanian
-            "ro" or "rom" or "ron" => "ro",
+            "ro" or "rom" or "ron" or "rum" => "ro",
             // English
             "en" or "eng" => "en",
             // Italian
