@@ -8,7 +8,7 @@
 
 <body>
     <div id="SubsRoConfigPage" data-role="page" class="page type-interior pluginConfigurationPage"
-        data-require="emby-input,emby-button,emby-select">
+        data-require="emby-input,emby-button,emby-select,emby-checkbox">
         <div data-role="content">
             <div class="content-primary">
                 <form id="SubsRoConfigForm">
@@ -32,14 +32,111 @@
                         </div>
                     </div>
 
+                    <h3 class="sectionTitle">Automatic Romanian subtitles</h3>
+                    <p class="fieldDescription">
+                        Adds Romanian subtitles on its own: when a matching subtitle is uploaded to subs.ro (checked
+                        hourly), when you add a movie or episode, when something without one starts playing, and for the whole library when you run
+                        <b>Find missing Romanian subtitles</b> under Scheduled Tasks. When the API quota runs out,
+                        it pauses and continues later.
+                    </p>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input id="chkEnableAutoDownload" type="checkbox" is="emby-checkbox" />
+                            <span>Add Romanian subtitles automatically</span>
+                        </label>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input id="chkSearchOnPlayback" type="checkbox" is="emby-checkbox" />
+                            <span>Search when playback starts</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">
+                            When something without a Romanian subtitle starts playing, it is searched for right away.
+                        </div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input id="chkReloadPlaybackWithSubtitle" type="checkbox" is="emby-checkbox" />
+                            <span>Reload the player when a Romanian subtitle is found</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">
+                            Reloads playback at the same position (a short pause) so the subtitle shows up in the
+                            subtitle menu. It is switched on only for users whose preferred subtitle language is
+                            Romanian; others keep their current subtitle. Players that can't be controlled remotely
+                            show a message instead.
+                        </div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input id="chkSkipIfRomanianAudio" type="checkbox" is="emby-checkbox" />
+                            <span>Skip items with Romanian audio</span>
+                        </label>
+                    </div>
+
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="txtMinMatchScore">Minimum match score:</label>
                         <input id="txtMinMatchScore" type="number" min="0" max="100" is="emby-input" />
                         <div class="fieldDescription">
                             Results are scored on release type (WEB-DL, BluRay...), release group, resolution and year.
-                            The best one is marked as a perfect match - what Jellyfin's own automatic subtitle download
-                            picks - when it scores at least this. Any result that fits the movie or episode scores 20; a
-                            matching release type adds 35.
+                            Any result that fits the movie or episode scores 20; a matching release type adds 35.
+                        </div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input id="chkEnableSyncCheck" type="checkbox" is="emby-checkbox" />
+                            <span>Pick the subtitle that is in sync</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">
+                            Compares the timing of the top candidates with another subtitle of the file (English
+                            preferred) and picks the one that lines up.
+                        </div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input id="chkUseEmbeddedSyncReference" type="checkbox" is="emby-checkbox" />
+                            <span>Use embedded subtitle tracks for the sync check</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">
+                            Extracting an embedded track reads the video file, which is slow on network storage.
+                            External subtitle files are always used.
+                        </div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtSyncCandidates">Candidates to compare:</label>
+                        <input id="txtSyncCandidates" type="number" min="1" max="10" is="emby-input" />
+                        <div class="fieldDescription">Each one not downloaded before uses one API request.</div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input id="chkAutoFixSync" type="checkbox" is="emby-checkbox" />
+                            <span>Correct a constant delay or frame rate difference</span>
+                        </label>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input id="chkRejectOutOfSync" type="checkbox" is="emby-checkbox" />
+                            <span>Skip when no candidate is in sync</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">
+                            Otherwise the best ranked subtitle is added anyway.
+                        </div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="txtRetryNoMatchDays">Days before searching again
+                            after no match:</label>
+                        <input id="txtRetryNoMatchDays" type="number" min="1" is="emby-input" />
+                        <div class="fieldDescription">
+                            Applies to library scans. New uploads on subs.ro are always checked.
                         </div>
                     </div>
 
@@ -49,6 +146,22 @@
                         </button>
                     </div>
                 </form>
+
+                <div class="verticalSection">
+                    <h3 class="sectionTitle">Status</h3>
+                    <div id="subsRoStatus" class="fieldDescription">Loading…</div>
+                    <div style="display: flex; gap: 0.5em; flex-wrap: wrap; margin-top: 1em;">
+                        <button is="emby-button" type="button" id="btnCheckNewUploads" class="raised">
+                            <span>Check new uploads now</span>
+                        </button>
+                        <button is="emby-button" type="button" id="btnScanLibrary" class="raised">
+                            <span>Scan whole library</span>
+                        </button>
+                        <button is="emby-button" type="button" id="btnResume" class="raised">
+                            <span>Resume now</span>
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -57,17 +170,96 @@
                 pluginUniqueId: '949bf0ee-811c-4c92-af1f-2df08bfa7dd1'
             };
 
+            var checkboxes = {
+                chkEnableAutoDownload: 'EnableAutoDownload',
+                chkSearchOnPlayback: 'SearchOnPlayback',
+                chkReloadPlaybackWithSubtitle: 'ReloadPlaybackWithSubtitle',
+                chkSkipIfRomanianAudio: 'SkipIfRomanianAudio',
+                chkEnableSyncCheck: 'EnableSyncCheck',
+                chkUseEmbeddedSyncReference: 'UseEmbeddedSyncReference',
+                chkAutoFixSync: 'AutoFixSync',
+                chkRejectOutOfSync: 'RejectOutOfSync'
+            };
+            var numbers = {
+                txtMinMatchScore: 'MinMatchScore',
+                txtSyncCandidates: 'SyncCandidates',
+                txtRetryNoMatchDays: 'RetryNoMatchDays'
+            };
+
+            function subsRoRequest(method, path) {
+                return fetch(ApiClient.getUrl('Plugins/SubsRo/' + path), {
+                    method: method,
+                    headers: { 'X-Emby-Token': ApiClient.accessToken() }
+                }).then(function (response) {
+                    if (!response.ok) {
+                        throw new Error(path + ' failed with status ' + response.status);
+                    }
+                    return response.status === 204 ? null : response.json();
+                });
+            }
+
+            function formatDate(value) {
+                return value ? new Date(value).toLocaleString() : 'never';
+            }
+
+            function loadStatus() {
+                subsRoRequest('GET', 'AutoStatus').then(function (s) {
+                    var lines = [
+                        'Queued: ' + s.Queued + ' (new uploads ' + s.NewUploads + ', playing ' + s.Playback + ', new media ' + s.NewMedia +
+                        ', library scan ' + s.LibraryScan + ')',
+                        'Subtitles added: ' + s.Added + ' · Waiting for an upload: ' + s.NoMatch,
+                        'Last check for new uploads: ' + formatDate(s.LastFeedCheck)
+                    ];
+                    if (s.PausedUntil) {
+                        lines.push('Paused, API quota used up, until ' + formatDate(s.PausedUntil) +
+                            (s.PauseReason ? ' (' + s.PauseReason + ')' : ''));
+                    }
+                    document.getElementById('subsRoStatus').innerText = lines.join('\n');
+                }).catch(function (error) {
+                    document.getElementById('subsRoStatus').innerText = 'Could not load status: ' + error.message;
+                });
+            }
+
+            function runAction(path, message) {
+                Dashboard.showLoadingMsg();
+                subsRoRequest('POST', path).then(function (result) {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert(message(result));
+                    loadStatus();
+                }).catch(function (error) {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert('Error: ' + error.message);
+                });
+            }
+
+            document.getElementById('btnCheckNewUploads').addEventListener('click', function () {
+                runAction('CheckNewUploads', function (r) { return r.Queued + ' items queued.'; });
+            });
+            document.getElementById('btnScanLibrary').addEventListener('click', function () {
+                runAction('ScanLibrary', function (r) { return r.Queued + ' items without Romanian subtitles queued.'; });
+            });
+            document.getElementById('btnResume').addEventListener('click', function () {
+                runAction('Resume', function () { return 'Resumed; the queue continues within a minute.'; });
+            });
+
             document.getElementById('SubsRoConfigPage').addEventListener('pageshow', function () {
                 Dashboard.showLoadingMsg();
 
                 ApiClient.getPluginConfiguration(SubsRoConfig.pluginUniqueId).then(function (config) {
                     document.getElementById('txtApiKey').value = config.ApiKey || '';
-                    document.getElementById('txtMinMatchScore').value = config.MinMatchScore;
+                    Object.keys(checkboxes).forEach(function (id) {
+                        document.getElementById(id).checked = !!config[checkboxes[id]];
+                    });
+                    Object.keys(numbers).forEach(function (id) {
+                        document.getElementById(id).value = config[numbers[id]];
+                    });
                     Dashboard.hideLoadingMsg();
                 }).catch(function (error) {
                     console.error('Error loading configuration:', error);
                     Dashboard.hideLoadingMsg();
                 });
+
+                loadStatus();
             });
 
             document.getElementById('SubsRoConfigForm').addEventListener('submit', function (e) {
@@ -85,7 +277,12 @@
                     }
 
                     config.ApiKey = apiKey;
-                    config.MinMatchScore = parseInt(document.getElementById('txtMinMatchScore').value, 10) || 0;
+                    Object.keys(checkboxes).forEach(function (id) {
+                        config[checkboxes[id]] = document.getElementById(id).checked;
+                    });
+                    Object.keys(numbers).forEach(function (id) {
+                        config[numbers[id]] = parseInt(document.getElementById(id).value, 10) || 0;
+                    });
 
                     // test the API key by calling our proxy endpoint
                     var validateUrl = ApiClient.getUrl('Plugins/SubsRo/ValidateApiKey', {
@@ -107,7 +304,7 @@
                         return ApiClient.updatePluginConfiguration(SubsRoConfig.pluginUniqueId, config);
                     }).then(function (result) {
                         Dashboard.processPluginConfigurationUpdateResult(result);
-                        Dashboard.alert('API key saved and validated successfully!');
+                        Dashboard.alert('Settings saved and API key validated.');
                     }).catch(function (error) {
                         console.error('Error validating or saving API key:', error);
                         Dashboard.hideLoadingMsg();
