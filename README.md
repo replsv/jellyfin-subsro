@@ -75,6 +75,38 @@ Jellyfin can automatically search for subtitles during library scans:
 6. Choose your preferred languages
 7. Save changes
 
+### Matching
+
+Results are ranked best first: release type (WEB-DL, BluRay, ...) matching the video file, its
+release group and resolution, and the year for movies. Season packs that don't contain the
+episode ("ep. 1-3", "Lipseste S09E04") are left out. The best result is marked as a perfect
+match when it scores at least the **Minimum match score**, so Jellyfin's own automatic subtitle
+download (library **Subtitles** settings) can pick it.
+
+Searches are cached for 6 hours and downloaded archives for 14 days, since each request counts
+against the API quota.
+
+### Automatic Romanian Subtitles
+
+The plugin can add Romanian subtitles on its own. It's off by default, since it uses API quota
+by itself - turn on **Add Romanian subtitles automatically** in Dashboard → Plugins → Subs.ro:
+
+- **New uploads:** every hour it reads the subs.ro RSS feeds of new subtitles and adds them to
+  matching movies and episodes in your library. Reading the feeds uses no API quota.
+- **New media:** movies and episodes you add are checked 10 minutes after they appear.
+- **Playback:** when something without a Romanian subtitle starts playing, it is searched right
+  away. If one is found, the player reloads at the same position so it shows in the subtitle menu;
+  it is switched on only for users whose preferred subtitle language is Romanian.
+- **Whole library:** run **Find missing Romanian subtitles** under Scheduled Tasks, or use the
+  button on the plugin page.
+
+Results are ranked as described under Matching. When the file has another text subtitle
+(English preferred), the top candidates are compared with it and the one whose timing lines up
+is picked; a constant delay or a 23.976/25 fps difference is corrected.
+
+When the API quota runs out, the queue pauses and continues automatically once requests go
+through again.
+
 ## Building from Source
 
 ### Prerequisites
