@@ -638,7 +638,15 @@ public sealed class AutoSubtitleService
     /// <param name="language">The language code.</param>
     /// <returns>True for Romanian.</returns>
     public static bool IsRomanianCode(string? language) =>
-        RomanianCodes.Contains(language?.ToLowerInvariant());
+        RomanianCodes.Contains(BaseLanguage(language));
+
+    /// <summary>
+    /// Lower-cased language code without its region, so "ro-RO" and "en_GB" compare as "ro" and "en".
+    /// </summary>
+    /// <param name="language">The language code.</param>
+    /// <returns>The base code, or null.</returns>
+    public static string? BaseLanguage(string? language) =>
+        language?.Split('-', '_')[0].Trim().ToLowerInvariant();
 
     private void Refresh(Guid itemId) =>
         _providerManager.QueueRefresh(
@@ -697,7 +705,7 @@ public sealed class AutoSubtitleService
     }
 
     private static bool IsRomanian(MediaStream stream) =>
-        RomanianCodes.Contains(stream.Language?.ToLowerInvariant())
+        IsRomanianCode(stream.Language)
         || (stream.Title?.Contains("romanian", StringComparison.OrdinalIgnoreCase) ?? false)
         || (stream.Title?.Contains("română", StringComparison.OrdinalIgnoreCase) ?? false);
 
@@ -717,7 +725,7 @@ public sealed class AutoSubtitleService
                 s.Type == MediaStreamType.Subtitle && s.IsTextSubtitleStream && !IsRomanian(s)
             )
             .Where(s => s.IsExternal || Config.UseEmbeddedSyncReference)
-            .OrderByDescending(s => s.Language is "eng" or "en")
+            .OrderByDescending(s => BaseLanguage(s.Language) is "eng" or "en")
             .ThenByDescending(s => s.IsExternal)
             .ThenBy(s => s.IsForced)
             .ThenBy(s => s.IsHearingImpaired)
