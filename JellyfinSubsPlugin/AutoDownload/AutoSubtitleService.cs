@@ -2,6 +2,7 @@ using System.Text;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.SubsRo.Models;
 using Jellyfin.Plugin.SubsRo.Utilities;
+using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
@@ -84,6 +85,7 @@ public sealed class AutoSubtitleService
     private readonly ISubtitleEncoder _subtitleEncoder;
     private readonly IProviderManager _providerManager;
     private readonly IFileSystem _fileSystem;
+    private readonly IApplicationPaths _applicationPaths;
     private readonly SubsRoDownloader _downloader;
     private readonly SubsRoFeed _feed;
     private readonly AutoState _state;
@@ -98,6 +100,7 @@ public sealed class AutoSubtitleService
     /// <param name="subtitleEncoder">The subtitle encoder.</param>
     /// <param name="providerManager">The provider manager.</param>
     /// <param name="fileSystem">The file system.</param>
+    /// <param name="applicationPaths">The application paths.</param>
     /// <param name="downloader">The subs.ro subtitle provider.</param>
     /// <param name="feed">The subs.ro feed reader.</param>
     /// <param name="state">The queue state.</param>
@@ -109,6 +112,7 @@ public sealed class AutoSubtitleService
         ISubtitleEncoder subtitleEncoder,
         IProviderManager providerManager,
         IFileSystem fileSystem,
+        IApplicationPaths applicationPaths,
         SubsRoDownloader downloader,
         SubsRoFeed feed,
         AutoState state,
@@ -121,6 +125,7 @@ public sealed class AutoSubtitleService
         _subtitleEncoder = subtitleEncoder;
         _providerManager = providerManager;
         _fileSystem = fileSystem;
+        _applicationPaths = applicationPaths;
         _downloader = downloader;
         _feed = feed;
         _state = state;
@@ -368,8 +373,10 @@ public sealed class AutoSubtitleService
             var saved = FindRomanianSubtitle(GetStreams(itemId).Where(s => s.IsExternal));
             if (saved != null)
             {
+                var before = GetStreams(itemId).Count;
                 await _subtitleManager.DeleteSubtitles(video, saved.Index).ConfigureAwait(false);
                 Refresh(itemId);
+                await ClearSubtitleCacheAfterRescanAsync(video, before).ConfigureAwait(false);
             }
 
             _state.Update(d =>
@@ -510,6 +517,9 @@ public sealed class AutoSubtitleService
             );
         }
 
+        var streams = GetStreams(video.Id);
+        var replacing = FindRomanianSubtitle(streams.Where(s => s.IsExternal)) != null;
+
         // Saving over an earlier one replaces it, as the file name only depends on the language
         await _subtitleManager
             .UploadSubtitle(
@@ -525,7 +535,60 @@ public sealed class AutoSubtitleService
 
         // Saving doesn't rescan the item, so Jellyfin wouldn't list the new subtitle
         Refresh(video.Id);
+
+        // Replacing keeps the stream layout; a new file shifts it. Waiting here also keeps a
+        // playback reload from fetching subtitles out of the stale cache.
+        if (!replacing)
+        {
+            await ClearSubtitleCacheAfterRescanAsync(video, streams.Count).ConfigureAwait(false);
+        }
+
         _state.Update(d => d.Added[video.Id] = chosen.Ranked.Item.Id);
+    }
+
+    /// <summary>
+    /// Jellyfin caches extracted embedded subtitles by stream index and only checks the video
+    /// file's size and date, so adding or removing an external subtitle shifts the indices and
+    /// the cache then serves the wrong language (En-GB showing the track after it). The sync
+    /// check fills that cache right before saving, so drop it once the rescan lists the new
+    /// streams; it is extracted again on the next request.
+    /// </summary>
+    private async Task ClearSubtitleCacheAfterRescanAsync(Video video, int streamCountBefore)
+    {
+        try
+        {
+            for (var i = 0; i < 30 && GetStreams(video.Id).Count == streamCountBefore; i++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            }
+
+            foreach (var source in video.GetMediaSources(false))
+            {
+                if (!Guid.TryParse(source.Id, out var id))
+                {
+                    continue;
+                }
+
+                var name = id.ToString("D");
+                var dir = Path.Combine(_applicationPaths.DataPath, "subtitles", name[..2], name);
+                if (Directory.Exists(dir))
+                {
+                    Directory.Delete(dir, true);
+                    _logger.LogInformation(
+                        "Subs.ro: Cleared cached subtitles of {Item} after its streams changed",
+                        video.Name
+                    );
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(
+                ex,
+                "Subs.ro: Could not clear cached subtitles of {Item}",
+                video.Name
+            );
+        }
     }
 
     /// <summary>
