@@ -226,26 +226,6 @@ internal static class SubtitleItemExtensions
         return displayName;
     }
 
-    private static string ConvertToThreeLetterCode(string? language)
-    {
-        if (string.IsNullOrEmpty(language))
-        {
-            return "und";
-        }
-
-        return language.ToLowerInvariant() switch
-        {
-            "ro" => "rom",
-            "en" => "eng",
-            "ita" => "ita",
-            "fra" => "fra",
-            "ger" => "ger",
-            "ung" => "hun",
-            "gre" => "gre",
-            "por" => "por",
-            "spa" => "spa",
-            "alt" => "und",
-            _ => "und",
-        };
-    }
+    private static string ConvertToThreeLetterCode(string? language) =>
+        SubsRoLanguageExtensions.Parse(language)?.ToThreeLetterCode() ?? "und";
 }

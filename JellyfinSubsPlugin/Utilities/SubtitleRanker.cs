@@ -4,10 +4,10 @@ using Jellyfin.Plugin.SubsRo.Models;
 namespace Jellyfin.Plugin.SubsRo.Utilities;
 
 /// <summary>
-/// Scores how well a subs.ro result fits a local media file, using only the search result's
+/// Ranks how well a subs.ro result fits a local media file, using only the search result's
 /// metadata (no download). Higher is better; a negative score means it cannot fit.
 /// </summary>
-internal static partial class SubtitleScorer
+internal static partial class SubtitleRanker
 {
     /// <summary>Score for a result that passed the basic title/season filters.</summary>
     public const int BaseScore = 20;
@@ -23,7 +23,7 @@ internal static partial class SubtitleScorer
         ("cam", SourceCamRegex()),
     ];
 
-    public static int Score(
+    public static int GetScore(
         SubtitleItem item,
         string? mediaFileName,
         int? year,
@@ -76,15 +76,18 @@ internal static partial class SubtitleScorer
             }
         }
 
-        // Movie remakes share titles; only checked for movies since series items carry the
-        // series' first-air year.
-        if (!season.HasValue && year.HasValue && item.Year.HasValue)
+        // Movie remakes share titles, so the year tells them apart. Callers only pass a year
+        // for movies found by a loose search: a lookup by IMDb or TMDb ID already returns the right
+        // movie, and a series spans several years while subs.ro keeps its first-air year, so
+        // a series archive found for a movie request is skipped too. A wrong year only lowers
+        // the score; subs.ro's year is sometimes simply off.
+        if (year.HasValue && item.Year.HasValue && item.Type != "series")
         {
             var diff = Math.Abs(year.Value - item.Year.Value);
             score +=
                 diff == 0 ? 10
                 : diff == 1 ? 0
-                : -50;
+                : -15;
         }
 
         if (text.Contains("complet", StringComparison.OrdinalIgnoreCase))
@@ -151,11 +154,22 @@ internal static partial class SubtitleScorer
 
     /// <summary>
     /// Release group is the token after the last dash, e.g. "Movie.2024.1080p.WEB-DL-FLUX" -> FLUX.
+    /// A dash in a title ("Ant-Man", "Spider-Man") is not a group, so the name must also carry
+    /// release tags (resolution, source or codec).
     /// </summary>
     internal static string? ReleaseGroup(string mediaFileName)
     {
         var match = ReleaseGroupRegex().Match(mediaFileName);
         if (!match.Success)
+        {
+            return null;
+        }
+
+        if (
+            !ResolutionRegex().IsMatch(mediaFileName)
+            && DetectSource(mediaFileName) == null
+            && !CodecRegex().IsMatch(mediaFileName)
+        )
         {
             return null;
         }
@@ -186,6 +200,9 @@ internal static partial class SubtitleScorer
 
     [GeneratedRegex(@"\bcam(rip)?\b|\bts\b|telesync|\bhdts\b", RegexOptions.IgnoreCase)]
     private static partial Regex SourceCamRegex();
+
+    [GeneratedRegex(@"\b(x264|x265|h\.?264|h\.?265|hevc|avc|xvid|divx)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex CodecRegex();
 
     [GeneratedRegex(@"\b(2160p|1080p|720p|480p)\b", RegexOptions.IgnoreCase)]
     private static partial Regex ResolutionRegex();
