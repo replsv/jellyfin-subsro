@@ -143,6 +143,18 @@
                         </div>
                     </div>
 
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label>
+                            <input id="chkScanWhenUploadsMissed" type="checkbox" is="emby-checkbox" />
+                            <span>Scan the library when uploads were missed</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">
+                            The feeds only show the latest 20 uploads, so after the server was off for a while some
+                            may have been missed. This scans the whole library to catch up, at most once a day.
+                            Otherwise a warning is logged and you can run the scan yourself.
+                        </div>
+                    </div>
+
                     <div>
                         <button is="emby-button" type="submit" class="raised button-submit block">
                             <span>Save</span>
@@ -181,6 +193,7 @@
                 chkEnableSyncCheck: 'EnableSyncCheck',
                 chkUseEmbeddedSyncReference: 'UseEmbeddedSyncReference',
                 chkAutoFixSync: 'AutoFixSync',
+                chkScanWhenUploadsMissed: 'ScanWhenUploadsMissed',
                 chkRejectOutOfSync: 'RejectOutOfSync'
             };
             var numbers = {

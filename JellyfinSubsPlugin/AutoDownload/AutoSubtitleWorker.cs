@@ -31,7 +31,10 @@ public sealed class AutoSubtitleWorker : BackgroundService
     private readonly ILibraryManager _libraryManager;
     private readonly ISessionManager _sessionManager;
     private readonly IUserManager _userManager;
-    private readonly ConcurrentDictionary<Guid, byte> _playbackInFlight = new();
+
+    // Items being searched right now, by the queue or on playback, so the two never work on the
+    // same item at once
+    private readonly ConcurrentDictionary<Guid, byte> _inFlight = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly ILogger<AutoSubtitleWorker> _logger;
 
@@ -158,19 +161,26 @@ public sealed class AutoSubtitleWorker : BackgroundService
             d.PausedUntil > now
                 ? null
                 : d
-                    .Queue.Where(e => e.NotBefore <= now)
+                    .Queue.Where(e => e.NotBefore <= now && !_inFlight.ContainsKey(e.ItemId))
                     .OrderBy(e => e.Reason)
                     .ThenBy(e => e.NotBefore)
                     .FirstOrDefault()
         );
-        if (entry == null)
+        if (entry == null || !_inFlight.TryAdd(entry.ItemId, 0))
         {
             return false;
         }
 
-        var (_, paused) = await RunAsync(entry.ItemId, null, cancellationToken)
-            .ConfigureAwait(false);
-        return !paused;
+        try
+        {
+            var (_, paused) = await RunAsync(entry.ItemId, null, cancellationToken)
+                .ConfigureAwait(false);
+            return !paused;
+        }
+        finally
+        {
+            _inFlight.TryRemove(entry.ItemId, out _);
+        }
     }
 
     /// <summary>
@@ -290,11 +300,36 @@ public sealed class AutoSubtitleWorker : BackgroundService
         var config = SubsRoPlugin.Instance?.Configuration;
         if (
             config?.EnableAutoDownload != true
-            || !config.SearchOnPlayback
+            || string.IsNullOrEmpty(config.ApiKey)
             || e.Item == null
             || e.Session == null
+        )
+        {
+            return;
+        }
+
+        // A subtitle saved before its reference track was ready gets checked now: playback
+        // makes Jellyfin extract the embedded tracks anyway
+        if (_state.Read(d => d.Unverified.Contains(e.Item.Id)))
+        {
+            if (_inFlight.TryAdd(e.Item.Id, 0))
+            {
+                _ = VerifyOnPlaybackAsync(e.Session.Id, e.Item.Id, e.Item.Name);
+            }
+
+            return;
+        }
+
+        // Don't search again on every play for something subs.ro didn't have; a feed upload
+        // for it or the retry interval clears that
+        var retryAfter = TimeSpan.FromDays(config.RetryNoMatchDays);
+        if (
+            !config.SearchOnPlayback
             || !_service.NeedsSubtitle(e.Item)
-            || !_playbackInFlight.TryAdd(e.Item.Id, 0)
+            || _state.Read(d =>
+                d.NoMatch.TryGetValue(e.Item.Id, out var at) && DateTime.UtcNow - at < retryAfter
+            )
+            || !_inFlight.TryAdd(e.Item.Id, 0)
         )
         {
             return;
@@ -357,7 +392,41 @@ public sealed class AutoSubtitleWorker : BackgroundService
         }
         finally
         {
-            _playbackInFlight.TryRemove(itemId, out _);
+            _inFlight.TryRemove(itemId, out _);
+        }
+    }
+
+    private async Task VerifyOnPlaybackAsync(string sessionId, Guid itemId, string name)
+    {
+        var cancellationToken = _stopping.Token;
+        try
+        {
+            _logger.LogInformation(
+                "Subs.ro: {Item} started playing; checking the sync of its Romanian subtitle",
+                name
+            );
+            await VerifyDuringPlaybackAsync(sessionId, itemId, name, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // server stopping
+        }
+        catch (QuotaExceededException ex)
+        {
+            _logger.LogInformation(
+                "Subs.ro: API quota used up ({Message}); {Item} is checked the next time it plays",
+                ex.Message,
+                name
+            );
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Subs.ro: Checking sync on playback failed for {Item}", name);
+        }
+        finally
+        {
+            _inFlight.TryRemove(itemId, out _);
         }
     }
 

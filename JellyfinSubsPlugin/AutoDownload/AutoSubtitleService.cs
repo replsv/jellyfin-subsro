@@ -2,10 +2,10 @@ using System.Text;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.SubsRo.Models;
 using Jellyfin.Plugin.SubsRo.Utilities;
-using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.IO;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Controller.Providers;
@@ -77,7 +77,7 @@ internal record Candidate(
 /// </summary>
 public sealed class AutoSubtitleService
 {
-    private static readonly string[] RomanianCodes = ["ro", "rum", "ron", "rom", "romanian"];
+    private static readonly TimeSpan MissedUploadsScanInterval = TimeSpan.FromDays(1);
 
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaSourceManager _mediaSourceManager;
@@ -85,7 +85,7 @@ public sealed class AutoSubtitleService
     private readonly ISubtitleEncoder _subtitleEncoder;
     private readonly IProviderManager _providerManager;
     private readonly IFileSystem _fileSystem;
-    private readonly IApplicationPaths _applicationPaths;
+    private readonly IPathManager _pathManager;
     private readonly SubsRoDownloader _downloader;
     private readonly SubsRoFeed _feed;
     private readonly AutoState _state;
@@ -100,7 +100,7 @@ public sealed class AutoSubtitleService
     /// <param name="subtitleEncoder">The subtitle encoder.</param>
     /// <param name="providerManager">The provider manager.</param>
     /// <param name="fileSystem">The file system.</param>
-    /// <param name="applicationPaths">The application paths.</param>
+    /// <param name="pathManager">The path manager.</param>
     /// <param name="downloader">The subs.ro subtitle provider.</param>
     /// <param name="feed">The subs.ro feed reader.</param>
     /// <param name="state">The queue state.</param>
@@ -112,7 +112,7 @@ public sealed class AutoSubtitleService
         ISubtitleEncoder subtitleEncoder,
         IProviderManager providerManager,
         IFileSystem fileSystem,
-        IApplicationPaths applicationPaths,
+        IPathManager pathManager,
         SubsRoDownloader downloader,
         SubsRoFeed feed,
         AutoState state,
@@ -125,7 +125,7 @@ public sealed class AutoSubtitleService
         _subtitleEncoder = subtitleEncoder;
         _providerManager = providerManager;
         _fileSystem = fileSystem;
-        _applicationPaths = applicationPaths;
+        _pathManager = pathManager;
         _downloader = downloader;
         _feed = feed;
         _state = state;
@@ -137,23 +137,34 @@ public sealed class AutoSubtitleService
 
     /// <summary>
     /// Reads the subs.ro feeds and queues library items that match new uploads.
-    /// If uploads may have been missed since the last check, queues a library scan instead.
+    /// If uploads may have been missed since the last check, may also scan the library.
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The number of items queued.</returns>
     public async Task<int> CheckFeedAsync(CancellationToken cancellationToken)
     {
         var feeds = await _feed.ReadAsync(cancellationToken).ConfigureAwait(false);
-        var watermark = _state.Read(d => d.FeedWatermark);
-        var fresh = feeds
-            .SelectMany(f => f)
-            .Where(i => watermark == null || i.Published > watermark)
-            .ToList();
+        var (watermarks, lastScan) = _state.Read(d =>
+            (
+                feeds.ToDictionary(
+                    f => f.Name,
+                    f => d.FeedWatermarks.TryGetValue(f.Name, out var w) ? w : d.FeedWatermark
+                ),
+                d.LastMissedUploadsScan
+            )
+        );
 
-        // Each feed only holds the latest 20 items. If even the oldest one is newer than what we
-        // saw last time, uploads in between were missed.
-        var gap =
-            watermark != null && feeds.Any(f => f.Count > 0 && f.Min(i => i.Published) > watermark);
+        var fresh = new List<FeedItem>();
+        var gap = false;
+        foreach (var feed in feeds.Where(f => f.Items is { Count: > 0 }))
+        {
+            var watermark = watermarks[feed.Name];
+            fresh.AddRange(feed.Items!.Where(i => watermark == null || i.Published > watermark));
+
+            // Each feed only holds the latest 20 items. If even the oldest one is newer than
+            // what we saw last time, uploads in between were missed.
+            gap |= watermark != null && feed.Items!.Min(i => i.Published) > watermark;
+        }
 
         var itemIds = new HashSet<Guid>();
         foreach (var feedItem in fresh)
@@ -173,10 +184,15 @@ public sealed class AutoSubtitleService
             }
 
             d.LastFeedCheck = DateTime.UtcNow;
-            if (feeds.Count > 0 && feeds.Any(f => f.Count > 0))
+
+            // Only a feed that was read moves on; one that failed keeps its place, so what was
+            // uploaded to it in the meantime is still new when it loads again
+            foreach (var feed in feeds.Where(f => f.Items is { Count: > 0 }))
             {
-                var newest = feeds.SelectMany(f => f).Max(i => i.Published);
-                d.FeedWatermark = watermark == null || newest > watermark ? newest : watermark;
+                var newest = feed.Items!.Max(i => i.Published);
+                var watermark = watermarks[feed.Name];
+                d.FeedWatermarks[feed.Name] =
+                    watermark == null || newest > watermark ? newest : watermark.Value;
             }
         });
 
@@ -190,13 +206,41 @@ public sealed class AutoSubtitleService
 
         if (gap)
         {
-            _logger.LogWarning(
-                "Subs.ro: Feed check was too long ago to see every upload; scanning the library"
-            );
-            queued += ScanLibrary();
+            queued += ScanForMissedUploads(lastScan);
         }
 
         return queued;
+    }
+
+    /// <summary>
+    /// Scans the library when the feed check was too long ago to see every upload, e.g. after
+    /// the server was off for a day. That spends quota across the whole library without anyone
+    /// asking, so it needs its own setting and runs at most once a day.
+    /// </summary>
+    private int ScanForMissedUploads(DateTime? lastScan)
+    {
+        if (!Config.ScanWhenUploadsMissed)
+        {
+            _logger.LogWarning(
+                "Subs.ro: Feed check was too long ago to see every upload; run \"Find missing Romanian subtitles\" to catch up"
+            );
+            return 0;
+        }
+
+        if (DateTime.UtcNow - lastScan < MissedUploadsScanInterval)
+        {
+            _logger.LogWarning(
+                "Subs.ro: Feed check was too long ago to see every upload; the library was already scanned for that at {Time}",
+                lastScan!.Value.ToLocalTime()
+            );
+            return 0;
+        }
+
+        _logger.LogWarning(
+            "Subs.ro: Feed check was too long ago to see every upload; scanning the library"
+        );
+        _state.Update(d => d.LastMissedUploadsScan = DateTime.UtcNow);
+        return ScanLibrary();
     }
 
     /// <summary>
@@ -319,13 +363,26 @@ public sealed class AutoSubtitleService
             return new ProcessResult(ProcessOutcome.NoMatch);
         }
 
-        await SaveAsync(video, chosen).ConfigureAwait(false);
+        await SaveAsync(video, chosen, cancellationToken).ConfigureAwait(false);
+        _state.Update(d =>
+        {
+            if (timedOut)
+            {
+                d.Unverified.Add(video.Id);
+            }
+            else
+            {
+                d.Unverified.Remove(video.Id);
+            }
+        });
         _logger.LogInformation(
             "Subs.ro: Added Romanian subtitle {Id} ({Name}) to {Item}{Unchecked}",
             chosen.Ranked.Item.Id,
             chosen.Ranked.Info.Name,
             video.Path,
-            timedOut ? "; sync is checked once the reference track is ready" : string.Empty
+            timedOut
+                ? "; the reference track wasn't ready, so sync is checked the next time it plays"
+                : string.Empty
         );
         return new ProcessResult(ProcessOutcome.Added, timedOut);
     }
@@ -366,8 +423,20 @@ public sealed class AutoSubtitleService
                 cancellationToken
             )
             .ConfigureAwait(false);
-        var chosen = candidates.Count == 0 ? null : Choose(candidates, reference, video);
 
+        // Nothing to compare (metadata not ready, no results, downloads failed): that decides
+        // nothing about the saved subtitle, so keep it and check again next time
+        if (candidates.Count == 0)
+        {
+            _logger.LogInformation(
+                "Subs.ro: Could not load candidates to check the Romanian subtitle of {Item}; keeping it",
+                video.Name
+            );
+            return VerifyOutcome.Unchanged;
+        }
+
+        _state.Update(d => d.Unverified.Remove(itemId));
+        var chosen = Choose(candidates, reference, video);
         if (chosen == null)
         {
             var saved = FindRomanianSubtitle(GetStreams(itemId).Where(s => s.IsExternal));
@@ -376,7 +445,8 @@ public sealed class AutoSubtitleService
                 var before = GetStreams(itemId).Count;
                 await _subtitleManager.DeleteSubtitles(video, saved.Index).ConfigureAwait(false);
                 Refresh(itemId);
-                await ClearSubtitleCacheAfterRescanAsync(video, before).ConfigureAwait(false);
+                await ClearSubtitleCacheAfterRescanAsync(video, before, cancellationToken)
+                    .ConfigureAwait(false);
             }
 
             _state.Update(d =>
@@ -391,7 +461,7 @@ public sealed class AutoSubtitleService
             return VerifyOutcome.Removed;
         }
 
-        if (chosen.Ranked.Item.Id == addedId && chosen.Sync is null or { InSync: true })
+        if (chosen.Ranked.Item.Id == addedId && !NeedsTimingFix(chosen))
         {
             _logger.LogInformation(
                 "Subs.ro: Checked the Romanian subtitle of {Item}: it is in sync",
@@ -400,7 +470,7 @@ public sealed class AutoSubtitleService
             return VerifyOutcome.Unchanged;
         }
 
-        await SaveAsync(video, chosen).ConfigureAwait(false);
+        await SaveAsync(video, chosen, cancellationToken).ConfigureAwait(false);
         var outcome =
             chosen.Ranked.Item.Id == addedId ? VerifyOutcome.Fixed : VerifyOutcome.Replaced;
         _logger.LogInformation(
@@ -501,10 +571,20 @@ public sealed class AutoSubtitleService
         return null;
     }
 
-    private async Task SaveAsync(Video video, Candidate chosen)
+    /// <summary>
+    /// Whether the candidate's timing gets corrected when saved. Only a comparison that passed
+    /// (<see cref="SyncResult.Matches"/>) has an offset worth applying; one that didn't is just
+    /// the best of bad guesses, e.g. a candidate kept with <c>RejectOutOfSync</c> off.
+    /// </summary>
+    private static bool NeedsTimingFix(Candidate candidate) =>
+        candidate.Sync is { InSync: false, Matches: true }
+        && candidate.Srt != null
+        && Config.AutoFixSync;
+
+    private async Task SaveAsync(Video video, Candidate chosen, CancellationToken cancellationToken)
     {
         var content = chosen.Content;
-        if (chosen.Sync is { InSync: false } fix && chosen.Srt != null && Config.AutoFixSync)
+        if (NeedsTimingFix(chosen) && chosen.Sync is { } fix)
         {
             _logger.LogInformation(
                 "Subs.ro: Correcting timing of subtitle {Id} by scale {Scale:0.####}, offset {Offset} ms",
@@ -513,7 +593,7 @@ public sealed class AutoSubtitleService
                 fix.OffsetMs
             );
             content = Encoding.UTF8.GetBytes(
-                SubtitleSync.Apply(chosen.Srt, fix.Scale, fix.OffsetMs)
+                SubtitleSync.Apply(chosen.Srt!, fix.Scale, fix.OffsetMs)
             );
         }
 
@@ -540,7 +620,8 @@ public sealed class AutoSubtitleService
         // playback reload from fetching subtitles out of the stale cache.
         if (!replacing)
         {
-            await ClearSubtitleCacheAfterRescanAsync(video, streams.Count).ConfigureAwait(false);
+            await ClearSubtitleCacheAfterRescanAsync(video, streams.Count, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         _state.Update(d => d.Added[video.Id] = chosen.Ranked.Item.Id);
@@ -551,26 +632,32 @@ public sealed class AutoSubtitleService
     /// file's size and date, so adding or removing an external subtitle shifts the indices and
     /// the cache then serves the wrong language (En-GB showing the track after it). The sync
     /// check fills that cache right before saving, so drop it once the rescan lists the new
-    /// streams; it is extracted again on the next request.
+    /// streams; it is extracted again on the next request. Jellyfin has no call to invalidate
+    /// that cache, only <see cref="IPathManager.GetSubtitleFolderPath"/> to find it (checked
+    /// against Jellyfin 10.11).
     /// </summary>
-    private async Task ClearSubtitleCacheAfterRescanAsync(Video video, int streamCountBefore)
+    private async Task ClearSubtitleCacheAfterRescanAsync(
+        Video video,
+        int streamCountBefore,
+        CancellationToken cancellationToken
+    )
     {
         try
         {
             for (var i = 0; i < 30 && GetStreams(video.Id).Count == streamCountBefore; i++)
             {
-                await Task.Delay(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
             }
 
             foreach (var source in video.GetMediaSources(false))
             {
-                if (!Guid.TryParse(source.Id, out var id))
+                // GetSubtitleFolderPath parses the id as a GUID
+                if (!Guid.TryParse(source.Id, out _))
                 {
                     continue;
                 }
 
-                var name = id.ToString("D");
-                var dir = Path.Combine(_applicationPaths.DataPath, "subtitles", name[..2], name);
+                var dir = _pathManager.GetSubtitleFolderPath(source.Id);
                 if (Directory.Exists(dir))
                 {
                     Directory.Delete(dir, true);
@@ -625,6 +712,18 @@ public sealed class AutoSubtitleService
         }
 
         var result = new List<Guid>();
+
+        // Without a season every episode of the show would match; leave those to playback and
+        // library scans rather than queue a whole series for one upload
+        if (feedItem.Season == null)
+        {
+            _logger.LogInformation(
+                "Subs.ro: Skipping feed upload {Title}: it names no season",
+                feedItem.Title
+            );
+            return result;
+        }
+
         var seriesList = _libraryManager.GetItemList(
             new InternalItemsQuery
             {
@@ -701,15 +800,7 @@ public sealed class AutoSubtitleService
     /// <param name="language">The language code.</param>
     /// <returns>True for Romanian.</returns>
     public static bool IsRomanianCode(string? language) =>
-        RomanianCodes.Contains(BaseLanguage(language));
-
-    /// <summary>
-    /// Lower-cased language code without its region, so "ro-RO" and "en_GB" compare as "ro" and "en".
-    /// </summary>
-    /// <param name="language">The language code.</param>
-    /// <returns>The base code, or null.</returns>
-    public static string? BaseLanguage(string? language) =>
-        language?.Split('-', '_')[0].Trim().ToLowerInvariant();
+        SubsRoLanguageExtensions.Parse(language) == SubsRoLanguage.Romanian;
 
     private void Refresh(Guid itemId) =>
         _providerManager.QueueRefresh(
@@ -788,7 +879,9 @@ public sealed class AutoSubtitleService
                 s.Type == MediaStreamType.Subtitle && s.IsTextSubtitleStream && !IsRomanian(s)
             )
             .Where(s => s.IsExternal || Config.UseEmbeddedSyncReference)
-            .OrderByDescending(s => BaseLanguage(s.Language) is "eng" or "en")
+            .OrderByDescending(s =>
+                SubsRoLanguageExtensions.Parse(s.Language) == SubsRoLanguage.English
+            )
             .ThenByDescending(s => s.IsExternal)
             .ThenBy(s => s.IsForced)
             .ThenBy(s => s.IsHearingImpaired)

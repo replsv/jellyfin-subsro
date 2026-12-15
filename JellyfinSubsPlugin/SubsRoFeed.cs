@@ -24,6 +24,13 @@ public record FeedItem(
 );
 
 /// <summary>
+/// One feed as read by <see cref="SubsRoFeed.ReadAsync"/>.
+/// </summary>
+/// <param name="Name">The feed's name, stable across versions (<c>movies</c>, <c>series</c>).</param>
+/// <param name="Items">The items, newest first, or null if the feed could not be read.</param>
+public record FeedRead(string Name, List<FeedItem>? Items);
+
+/// <summary>
 /// Reads the subs.ro RSS feeds of the latest uploads. The API has no way to list new
 /// subtitles, and the feeds don't count against the API quota. Each feed only holds the
 /// latest 20 items, so it must be read every hour or two to not miss uploads.
@@ -32,10 +39,10 @@ public sealed partial class SubsRoFeed
 {
     private static readonly XNamespace Media = "http://search.yahoo.com/mrss/";
 
-    private static readonly (string Url, bool IsSeries)[] Feeds =
+    private static readonly (string Name, string Url, bool IsSeries)[] Feeds =
     [
-        ("https://subs.ro/rss/subtitrari/filme", false),
-        ("https://subs.ro/rss/subtitrari/seriale", true),
+        ("movies", "https://subs.ro/rss/subtitrari/filme", false),
+        ("series", "https://subs.ro/rss/subtitrari/seriale", true),
     ];
 
     private readonly IHttpClientFactory _httpClientFactory;
@@ -56,23 +63,24 @@ public sealed partial class SubsRoFeed
     /// Reads all feeds.
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The items of each feed, newest first; a feed that failed is left out.</returns>
-    public async Task<List<List<FeedItem>>> ReadAsync(CancellationToken cancellationToken)
+    /// <returns>Every feed, with null items for one that failed.</returns>
+    public async Task<List<FeedRead>> ReadAsync(CancellationToken cancellationToken)
     {
-        var result = new List<List<FeedItem>>();
+        var result = new List<FeedRead>();
         using var httpClient = _httpClientFactory.CreateClient("SubsRo");
-        foreach (var (url, isSeries) in Feeds)
+        foreach (var (name, url, isSeries) in Feeds)
         {
             try
             {
                 var xml = await httpClient
                     .GetStringAsync(url, cancellationToken)
                     .ConfigureAwait(false);
-                result.Add(Parse(xml, isSeries));
+                result.Add(new FeedRead(name, Parse(xml, isSeries)));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "Subs.ro: Could not read feed {Url}", url);
+                result.Add(new FeedRead(name, null));
             }
         }
 

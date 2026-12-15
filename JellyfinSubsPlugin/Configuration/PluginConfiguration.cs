@@ -79,4 +79,11 @@ public class PluginConfiguration : BasePluginConfiguration
     /// had no match. New uploads found in the RSS feed are always checked.
     /// </summary>
     public int RetryNoMatchDays { get; set; } = 7;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the library is scanned, at most once a day, when
+    /// the feed check was too long ago to see every upload (e.g. after the server was off).
+    /// Off by default, since that searches the whole library without anyone asking.
+    /// </summary>
+    public bool ScanWhenUploadsMissed { get; set; }
 }

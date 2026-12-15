@@ -54,8 +54,19 @@ public class AutoStateData
     /// <summary>Gets or sets the subs.ro id of subtitles this plugin added, per item.</summary>
     public Dictionary<Guid, int> Added { get; set; } = [];
 
-    /// <summary>Gets or sets the publish date of the newest feed item already handled.</summary>
+    /// <summary>Gets or sets the items whose subtitle was saved without the sync check, because the
+    /// reference track wasn't ready in time; they are checked the next time they play.</summary>
+    public HashSet<Guid> Unverified { get; set; } = [];
+
+    /// <summary>Gets or sets the publish date of the newest feed item already handled, before it
+    /// was kept per feed; read once as the starting point of feeds without their own.</summary>
     public DateTimeOffset? FeedWatermark { get; set; }
+
+    /// <summary>Gets or sets the publish date of the newest item already handled, per feed.</summary>
+    public Dictionary<string, DateTimeOffset> FeedWatermarks { get; set; } = [];
+
+    /// <summary>Gets or sets when a library scan last ran because feed uploads were missed.</summary>
+    public DateTime? LastMissedUploadsScan { get; set; }
 
     /// <summary>Gets or sets when the feed was last read.</summary>
     public DateTime? LastFeedCheck { get; set; }
@@ -196,7 +207,8 @@ public sealed class AutoState
                 );
             }
         }
-        catch (Exception ex) when (ex is IOException or JsonException)
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             _logger.LogError(
                 ex,
@@ -217,7 +229,7 @@ public sealed class AutoState
             File.WriteAllText(tmp, JsonSerializer.Serialize(_data, JsonOptions));
             File.Move(tmp, FilePath, true);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _logger.LogError(ex, "Subs.ro: Could not save {File}", FilePath);
         }
