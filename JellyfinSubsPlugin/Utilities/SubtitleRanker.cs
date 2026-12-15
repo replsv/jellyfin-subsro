@@ -154,11 +154,22 @@ internal static partial class SubtitleRanker
 
     /// <summary>
     /// Release group is the token after the last dash, e.g. "Movie.2024.1080p.WEB-DL-FLUX" -> FLUX.
+    /// A dash in a title ("Ant-Man", "Spider-Man") is not a group, so the name must also carry
+    /// release tags (resolution, source or codec).
     /// </summary>
     internal static string? ReleaseGroup(string mediaFileName)
     {
         var match = ReleaseGroupRegex().Match(mediaFileName);
         if (!match.Success)
+        {
+            return null;
+        }
+
+        if (
+            !ResolutionRegex().IsMatch(mediaFileName)
+            && DetectSource(mediaFileName) == null
+            && !CodecRegex().IsMatch(mediaFileName)
+        )
         {
             return null;
         }
@@ -189,6 +200,9 @@ internal static partial class SubtitleRanker
 
     [GeneratedRegex(@"\bcam(rip)?\b|\bts\b|telesync|\bhdts\b", RegexOptions.IgnoreCase)]
     private static partial Regex SourceCamRegex();
+
+    [GeneratedRegex(@"\b(x264|x265|h\.?264|h\.?265|hevc|avc|xvid|divx)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex CodecRegex();
 
     [GeneratedRegex(@"\b(2160p|1080p|720p|480p)\b", RegexOptions.IgnoreCase)]
     private static partial Regex ResolutionRegex();

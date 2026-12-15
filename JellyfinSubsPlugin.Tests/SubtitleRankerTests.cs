@@ -71,6 +71,12 @@ public class SubtitleRankerTests
     }
 
     [Fact]
+    public void HyphenatedTitle_IsNotTakenAsReleaseGroup()
+    {
+        Assert.Equal(20, Movie(Item("Subtitrare pentru Man"), file: "Ant-Man"));
+    }
+
+    [Fact]
     public void ResolutionInDescription_AddsBonus()
     {
         Assert.Equal(20 + 5, Movie(Item("Pentru 1080p")));
@@ -174,6 +180,10 @@ public class SubtitleRankerTests
     [InlineData("Movie.2024.1080p.WEB-DL", null)]
     [InlineData("Movie (2024)", null)]
     [InlineData("Movie.2024.1080p.WEB-DL-X", null)]
+    [InlineData("Ant-Man", null)]
+    [InlineData("Spider-Man", null)]
+    [InlineData("Ant-Man.2015.1080p.BluRay.x264-SPARKS", "SPARKS")]
+    [InlineData("Spider-Man.2002.x265-GRP", "GRP")]
     public void ReleaseGroup(string fileName, string? expected)
     {
         Assert.Equal(expected, SubtitleRanker.ReleaseGroup(fileName));
