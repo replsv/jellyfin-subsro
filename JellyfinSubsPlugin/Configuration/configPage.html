@@ -36,11 +36,12 @@
                         <label class="inputLabel inputLabelUnfocused" for="txtMinMatchScore">Minimum match score:</label>
                         <input id="txtMinMatchScore" type="number" min="0" max="100" is="emby-input" />
                         <div class="fieldDescription">
-                            Results are scored on release type (WEB-DL, BluRay...), release group, resolution and year.
-                            The best one is marked as a perfect match - what Jellyfin's own automatic subtitle download
-                            picks - when it scores at least this. Any result that fits the movie or episode scores 20; a
-                            matching release type adds 35.
+                            Results are ranked best first by how well they fit the video file. The best one is marked
+                            as a perfect match - what Jellyfin's own automatic subtitle download picks - when its
+                            score is at least this value. Higher is stricter; 0 marks the best result every time.
                         </div>
+                    </div>
+                    </div>
                     </div>
 
                     <div>

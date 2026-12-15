@@ -229,7 +229,7 @@ public sealed class SubsRoDownloader : ISubtitleProvider
             return [];
         }
 
-        var items = await SearchItemsAsync(request, apiKey, cancellationToken)
+        var (items, searchField) = await SearchItemsAsync(request, apiKey, cancellationToken)
             .ConfigureAwait(false);
 
         var isEpisode = request.ContentType == VideoContentType.Episode;
@@ -237,14 +237,17 @@ public sealed class SubsRoDownloader : ISubtitleProvider
             ? null
             : Path.GetFileNameWithoutExtension(request.MediaPath);
 
-        var scored = items
+        var ranked = items
             .Select(item =>
                 (
                     Item: item,
-                    Score: SubtitleScorer.Score(
+                    Score: SubtitleRanker.GetScore(
                         item,
                         mediaFileName,
-                        request.ProductionYear,
+                        // An ID lookup already returns the right movie
+                        isEpisode || searchField.IsId()
+                            ? null
+                            : request.ProductionYear,
                         isEpisode ? request.ParentIndexNumber : null,
                         isEpisode ? request.IndexNumber : null
                     )
@@ -255,8 +258,8 @@ public sealed class SubsRoDownloader : ISubtitleProvider
             .ThenByDescending(s => s.Item.CreatedAt)
             .ToList();
 
-        var ranked = new List<RankedSubtitle>();
-        foreach (var (item, score) in scored)
+        var results = new List<RankedSubtitle>();
+        foreach (var (item, score) in ranked)
         {
             // Mapping also applies the season filter, so it may return nothing for an item
             var info = new List<SubtitleItem> { item }
@@ -265,14 +268,18 @@ public sealed class SubsRoDownloader : ISubtitleProvider
             if (info != null)
             {
                 info.Comment = $"{item.Description} (match score {score})";
-                ranked.Add(new RankedSubtitle(info, item, score));
+                results.Add(new RankedSubtitle(info, item, score));
             }
         }
 
-        return ranked;
+        return results;
     }
 
-    private async Task<List<SubtitleItem>> SearchItemsAsync(
+    /// <summary>
+    /// Searches by IMDb ID, then TMDb ID, then title, using the first that finds anything.
+    /// </summary>
+    /// <returns>The items and the field they were found by.</returns>
+    private async Task<(List<SubtitleItem> Items, SearchField? SearchField)> SearchItemsAsync(
         SubtitleSearchRequest request,
         string apiKey,
         CancellationToken cancellationToken
@@ -292,11 +299,17 @@ public sealed class SubsRoDownloader : ISubtitleProvider
         {
             _logger.LogDebug("Searching by IMDb ID: {ImdbId}", imdbId);
             var response = await _apiV1
-                .SearchSubtitlesAsync("imdbid", imdbId, language, apiKey, cancellationToken)
+                .SearchSubtitlesAsync(
+                    SearchField.ImdbId,
+                    imdbId,
+                    language,
+                    apiKey,
+                    cancellationToken
+                )
                 .ConfigureAwait(false);
             if (response?.Items is { Count: > 0 })
             {
-                return response.Items;
+                return (response.Items, SearchField.ImdbId);
             }
         }
 
@@ -307,11 +320,17 @@ public sealed class SubsRoDownloader : ISubtitleProvider
         {
             _logger.LogDebug("Searching by TMDb ID: {TmdbId}", tmdbId);
             var response = await _apiV1
-                .SearchSubtitlesAsync("tmdbid", tmdbId, language, apiKey, cancellationToken)
+                .SearchSubtitlesAsync(
+                    SearchField.TmdbId,
+                    tmdbId,
+                    language,
+                    apiKey,
+                    cancellationToken
+                )
                 .ConfigureAwait(false);
             if (response?.Items is { Count: > 0 })
             {
-                return response.Items;
+                return (response.Items, SearchField.TmdbId);
             }
         }
 
@@ -323,15 +342,15 @@ public sealed class SubsRoDownloader : ISubtitleProvider
         {
             _logger.LogDebug("Searching by title: {Title}", title);
             var response = await _apiV1
-                .SearchSubtitlesAsync("title", title, language, apiKey, cancellationToken)
+                .SearchSubtitlesAsync(SearchField.Title, title, language, apiKey, cancellationToken)
                 .ConfigureAwait(false);
             if (response?.Items != null)
             {
-                return response.Items;
+                return (response.Items, SearchField.Title);
             }
         }
 
-        return [];
+        return ([], null);
     }
 
     private Series? ResolveSeries(SubtitleSearchRequest request)

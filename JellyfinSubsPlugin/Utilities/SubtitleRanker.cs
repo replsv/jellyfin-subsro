@@ -4,10 +4,10 @@ using Jellyfin.Plugin.SubsRo.Models;
 namespace Jellyfin.Plugin.SubsRo.Utilities;
 
 /// <summary>
-/// Scores how well a subs.ro result fits a local media file, using only the search result's
+/// Ranks how well a subs.ro result fits a local media file, using only the search result's
 /// metadata (no download). Higher is better; a negative score means it cannot fit.
 /// </summary>
-internal static partial class SubtitleScorer
+internal static partial class SubtitleRanker
 {
     /// <summary>Score for a result that passed the basic title/season filters.</summary>
     public const int BaseScore = 20;
@@ -23,7 +23,7 @@ internal static partial class SubtitleScorer
         ("cam", SourceCamRegex()),
     ];
 
-    public static int Score(
+    public static int GetScore(
         SubtitleItem item,
         string? mediaFileName,
         int? year,
@@ -76,15 +76,18 @@ internal static partial class SubtitleScorer
             }
         }
 
-        // Movie remakes share titles; only checked for movies since series items carry the
-        // series' first-air year.
-        if (!season.HasValue && year.HasValue && item.Year.HasValue)
+        // Movie remakes share titles, so the year tells them apart. Callers only pass a year
+        // for movies found by a loose search: a lookup by IMDb or TMDb ID already returns the right
+        // movie, and a series spans several years while subs.ro keeps its first-air year, so
+        // a series archive found for a movie request is skipped too. A wrong year only lowers
+        // the score; subs.ro's year is sometimes simply off.
+        if (year.HasValue && item.Year.HasValue && item.Type != "series")
         {
             var diff = Math.Abs(year.Value - item.Year.Value);
             score +=
                 diff == 0 ? 10
                 : diff == 1 ? 0
-                : -50;
+                : -15;
         }
 
         if (text.Contains("complet", StringComparison.OrdinalIgnoreCase))

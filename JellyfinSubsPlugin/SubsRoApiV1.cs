@@ -63,7 +63,7 @@ public sealed class SubsRoApiV1
     /// <summary>
     /// Search for subtitles.
     /// </summary>
-    /// <param name="searchField">The search field (imdbid, tmdbid, title, release).</param>
+    /// <param name="searchField">The search field.</param>
     /// <param name="value">The search value.</param>
     /// <param name="language">Optional language filter.</param>
     /// <param name="apiKey">The API key.</param>
@@ -71,14 +71,14 @@ public sealed class SubsRoApiV1
     /// <returns>The search response.</returns>
     /// <exception cref="QuotaExceededException">The API quota is used up.</exception>
     public async Task<SearchResponse?> SearchSubtitlesAsync(
-        string searchField,
+        SearchField searchField,
         string value,
         string? language,
         string apiKey,
         CancellationToken cancellationToken
     )
     {
-        var url = $"{_baseUrl}/search/{searchField}/{Uri.EscapeDataString(value)}";
+        var url = $"{_baseUrl}/search/{searchField.ToApiValue()}/{Uri.EscapeDataString(value)}";
         if (!string.IsNullOrEmpty(language))
         {
             url += $"?language={language}";
