@@ -37,8 +37,9 @@
                         <input id="txtMinMatchScore" type="number" min="0" max="100" is="emby-input" />
                         <div class="fieldDescription">
                             Results are ranked best first by how well they fit the video file. The best one is marked
-                            as a perfect match - what Jellyfin's own automatic subtitle download picks - when its
-                            score is at least this value. Higher is stricter; 0 marks the best result every time.
+                            as a perfect match when its score is at least this value. If the library's subtitle
+                            download requires a perfect match, only that result is offered; otherwise Jellyfin
+                            takes the first result. Higher is stricter; 0 marks the best result every time.
                         </div>
                     </div>
                     </div>

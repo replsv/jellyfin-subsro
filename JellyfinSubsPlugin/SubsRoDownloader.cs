@@ -152,7 +152,8 @@ public sealed class SubsRoDownloader : ISubtitleProvider
             return new SubtitleResponse
             {
                 Format = GetSubtitleFormat(subtitleContent.FileName),
-                Language = language,
+                Language =
+                    SubsRoLanguageExtensions.Parse(language)?.ToThreeLetterCode() ?? language,
                 Stream = new MemoryStream(
                     SubtitleEncoding.EnsureUtf8(
                         subtitleContent.FileName,
@@ -186,16 +187,11 @@ public sealed class SubsRoDownloader : ISubtitleProvider
         {
             var ranked = await SearchRankedAsync(request, cancellationToken).ConfigureAwait(false);
 
-            // Jellyfin's automatic download only takes results marked as a perfect match, so
-            // mark the best one when it fits the file well enough.
             var minScore = SubsRoPlugin.Instance?.Configuration.MinMatchScore ?? 0;
-            if (ranked.Count > 0 && ranked[0].Score >= minScore)
-            {
-                ranked[0].Info.IsHashMatch = true;
-            }
+            var results = ResultSelector.Select(ranked, minScore, request.IsPerfectMatch);
 
-            _logger.LogInformation("Subs.ro: Returning {Count} subtitle results", ranked.Count);
-            return ranked.Select(r => r.Info).ToList();
+            _logger.LogInformation("Subs.ro: Returning {Count} subtitle results", results.Count);
+            return results;
         }
         catch (QuotaExceededException ex)
         {
@@ -285,7 +281,9 @@ public sealed class SubsRoDownloader : ISubtitleProvider
         CancellationToken cancellationToken
     )
     {
-        var language = NormalizeLanguage(request.Language);
+        var language = SubsRoLanguageExtensions
+            .Resolve(request.TwoLetterISOLanguageName, request.Language)
+            ?.ToApiCode();
 
         // For episodes Jellyfin passes the episode's own provider ids and title,
         // but subs.ro indexes TV subtitles by series, so search with the series' data.
@@ -457,39 +455,6 @@ public sealed class SubsRoDownloader : ISubtitleProvider
     private string? GetApiKey()
     {
         return SubsRoPlugin.Instance?.Configuration.ApiKey;
-    }
-
-    private string? NormalizeLanguage(string language)
-    {
-        if (string.IsNullOrEmpty(language))
-        {
-            return null;
-        }
-
-        // API spec enum: [ro, en, ita, fra, ger, ung, gre, por, spa, alt]
-        return language.ToLowerInvariant() switch
-        {
-            // Romanian
-            "ro" or "rom" or "ron" or "rum" => "ro",
-            // English
-            "en" or "eng" => "en",
-            // Italian
-            "it" or "ita" => "ita",
-            // French
-            "fr" or "fre" or "fra" => "fra",
-            // German
-            "de" or "ger" or "deu" => "ger",
-            // Hungarian
-            "hu" or "hun" or "ung" => "ung",
-            // Greek
-            "el" or "gre" or "ell" => "gre",
-            // Portuguese
-            "pt" or "por" => "por",
-            // Spanish
-            "es" or "spa" => "spa",
-            // Other/Unknown - map to 'alt' (Other)
-            _ => "alt",
-        };
     }
 
     private string GetSubtitleFormat(string fileName)

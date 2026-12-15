@@ -78,10 +78,11 @@ Jellyfin can automatically search for subtitles during library scans:
 ### Matching
 
 Results are ranked best first: release type (WEB-DL, BluRay, ...) matching the video file, its
-release group and resolution, and the year for movies. Season packs that don't contain the
-episode ("ep. 1-3", "Lipseste S09E04") are left out. The best result is marked as a perfect
-match when it scores at least the **Minimum match score**, so Jellyfin's own automatic subtitle
-download (library **Subtitles** settings) can pick it.
+release group and resolution, and the year for movies found by title. Season packs that don't
+contain the episode ("ep. 1-3", "Lipseste S09E04") are left out. The best result is marked as a
+perfect match when it scores at least the **Minimum match score**. Jellyfin's own automatic
+subtitle download (library **Subtitles** settings) takes the first result, or, with **Require a
+perfect match** on, only a result marked as one.
 
 Searches are cached for 6 hours and downloaded archives for 14 days, since each request counts
 against the API quota.
