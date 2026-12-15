@@ -109,9 +109,22 @@ public sealed class SubsRoDownloader : ISubtitleProvider
             return new SubtitleResponse();
         }
 
-        var archiveStream = await _apiV1
-            .DownloadSubtitleAsync(subtitleId, apiKey, cancellationToken)
-            .ConfigureAwait(false);
+        Stream? archiveStream;
+        try
+        {
+            archiveStream = await _apiV1
+                .DownloadSubtitleAsync(subtitleId, apiKey, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (QuotaExceededException ex)
+        {
+            _logger.LogWarning(
+                "Subs.ro: Not downloading subtitle {Id}, {Message}",
+                subtitleId,
+                ex.Message
+            );
+            return new SubtitleResponse();
+        }
 
         if (archiveStream == null)
         {
@@ -184,7 +197,12 @@ public sealed class SubsRoDownloader : ISubtitleProvider
             _logger.LogInformation("Subs.ro: Returning {Count} subtitle results", ranked.Count);
             return ranked.Select(r => r.Info).ToList();
         }
-        catch (Exception ex)
+        catch (QuotaExceededException ex)
+        {
+            _logger.LogWarning("Subs.ro: Not searching, {Message}", ex.Message);
+            return Array.Empty<RemoteSubtitleInfo>();
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "Subs.ro: Error searching for subtitles");
             return Array.Empty<RemoteSubtitleInfo>();
