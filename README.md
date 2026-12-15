@@ -75,6 +75,17 @@ Jellyfin can automatically search for subtitles during library scans:
 6. Choose your preferred languages
 7. Save changes
 
+### Matching
+
+Results are ranked best first: release type (WEB-DL, BluRay, ...) matching the video file, its
+release group and resolution, and the year for movies. Season packs that don't contain the
+episode ("ep. 1-3", "Lipseste S09E04") are left out. The best result is marked as a perfect
+match when it scores at least the **Minimum match score**, so Jellyfin's own automatic subtitle
+download (library **Subtitles** settings) can pick it.
+
+Searches are cached for 6 hours and downloaded archives for 14 days, since each request counts
+against the API quota.
+
 ## Building from Source
 
 ### Prerequisites

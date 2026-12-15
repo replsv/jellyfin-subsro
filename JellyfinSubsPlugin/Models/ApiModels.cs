@@ -178,25 +178,25 @@ public record QuotaInfo
     /// <summary>
     /// Gets or sets the total quota.
     /// </summary>
-    [JsonPropertyName("total_quota")]
+    [JsonPropertyName("total")]
     public int TotalQuota { get; set; }
 
     /// <summary>
     /// Gets or sets the used quota.
     /// </summary>
-    [JsonPropertyName("used_quota")]
+    [JsonPropertyName("used")]
     public int UsedQuota { get; set; }
 
     /// <summary>
     /// Gets or sets the remaining quota.
     /// </summary>
-    [JsonPropertyName("remaining_quota")]
+    [JsonPropertyName("remaining")]
     public int RemainingQuota { get; set; }
 
     /// <summary>
     /// Gets or sets the quota type.
     /// </summary>
-    [JsonPropertyName("quota_type")]
+    [JsonPropertyName("type")]
     public string? QuotaType { get; set; }
 
     /// <summary>
