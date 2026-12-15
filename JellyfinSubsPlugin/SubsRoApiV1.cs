@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Jellyfin.Plugin.SubsRo.Converters;
 using Jellyfin.Plugin.SubsRo.Models;
+using Jellyfin.Plugin.SubsRo.Utilities;
 using MediaBrowser.Common.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -21,8 +22,10 @@ public sealed class SubsRoApiV1
 {
     private const string _apiVersion = "v1.0";
     private const string _baseUrl = $"https://api.subs.ro/{_apiVersion}";
-    private static readonly TimeSpan SearchCacheDuration = TimeSpan.FromHours(6);
-    private static readonly TimeSpan ArchiveCacheDuration = TimeSpan.FromDays(14);
+    private static readonly TimeSpan SearchCacheDuration = TimeSpan.FromHours(1);
+    private static readonly TimeSpan ArchiveCacheDuration = TimeSpan.FromDays(1);
+    private static readonly TimeSpan ArchiveCleanupInterval = TimeSpan.FromHours(6);
+    private const int MaxSearchCacheEntries = 500;
     private static readonly TimeSpan DefaultQuotaBackoff = TimeSpan.FromMinutes(30);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -40,6 +43,7 @@ public sealed class SubsRoApiV1
     > _searchCache = new();
     private readonly ConcurrentDictionary<int, SemaphoreSlim> _archiveLocks = new();
     private readonly object _quotaLock = new();
+    private long _lastArchiveCleanupTicks;
     private string? _quotaBlockedKey;
     private DateTime _quotaBlockedUntil;
 
@@ -95,9 +99,17 @@ public sealed class SubsRoApiV1
 
         var response = await SendRequestAsync<SearchResponse>(url, apiKey, cancellationToken)
             .ConfigureAwait(false);
-        if (response != null)
+        // Empty results are not cached: a subtitle may be uploaded any minute, and the search
+        // would keep missing it for hours
+        if (response?.Items is { Count: > 0 })
         {
             _searchCache[url] = (DateTime.UtcNow, response);
+            CacheCleanup.Trim(
+                _searchCache,
+                DateTime.UtcNow,
+                SearchCacheDuration,
+                MaxSearchCacheEntries
+            );
         }
 
         return response;
@@ -243,6 +255,25 @@ public sealed class SubsRoApiV1
         }
     }
 
+    /// <summary>
+    /// Deletes expired archives from disk, at most once per interval. Expired archives are never
+    /// read again, so without this the cache folder only grows.
+    /// </summary>
+    private void CleanUpArchivesIfDue()
+    {
+        var now = DateTime.UtcNow;
+        var last = Interlocked.Read(ref _lastArchiveCleanupTicks);
+        if (
+            (last != 0 && now - new DateTime(last, DateTimeKind.Utc) < ArchiveCleanupInterval)
+            || Interlocked.CompareExchange(ref _lastArchiveCleanupTicks, now.Ticks, last) != last
+        )
+        {
+            return;
+        }
+
+        CacheCleanup.DeleteExpiredFiles(_archiveCachePath, ArchiveCacheDuration, now, _logger);
+    }
+
     private async Task TryCacheArchiveAsync(
         string cacheFile,
         int id,
@@ -250,6 +281,8 @@ public sealed class SubsRoApiV1
         CancellationToken cancellationToken
     )
     {
+        CleanUpArchivesIfDue();
+
         var tempFile = $"{cacheFile}.{Guid.NewGuid():N}.tmp";
         try
         {

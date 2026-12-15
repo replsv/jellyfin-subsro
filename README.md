@@ -84,8 +84,8 @@ perfect match when it scores at least the **Minimum match score**. Jellyfin's ow
 subtitle download (library **Subtitles** settings) takes the first result, or, with **Require a
 perfect match** on, only a result marked as one.
 
-Searches are cached for 6 hours and downloaded archives for 14 days, since each request counts
-against the API quota.
+Searches that find results are cached for 1 hour and downloaded archives for 1 day, since
+each request counts against the API quota.
 
 ## Building from Source
 
