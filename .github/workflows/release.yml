@@ -93,27 +93,25 @@ jobs:
       run: |
         VERSION="${{ steps.version.outputs.version }}"
         TAG_NAME="${GITHUB_REF#refs/tags/}"
+        ASSET="release/jellyfin-subsro-${VERSION}.zip"
 
-        # Create release notes from recent commits if not already provided
-        if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-          echo "Release already exists, uploading assets..."
-          gh release upload "$TAG_NAME" "release/jellyfin-subsro-${VERSION}.zip" --clobber
-        else
-          echo "Creating new release..."
-          # Generate changelog from commits since last tag
+        # Immutable releases reject asset uploads once published, so the
+        # release is created as a draft, gets its asset, and is published last.
+        if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
           LAST_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
           if [ -n "$LAST_TAG" ]; then
             CHANGELOG=$(git log --pretty=format:"- %s" $LAST_TAG..HEAD)
           else
             CHANGELOG="- Initial release"
           fi
-
-          # Create release with assets
           gh release create "$TAG_NAME" \
-            "release/jellyfin-subsro-${VERSION}.zip" \
+            --draft \
             --title "Release $VERSION" \
             --notes "$CHANGELOG" \
             --target main
         fi
+
+        gh release upload "$TAG_NAME" "$ASSET" --clobber
+        gh release edit "$TAG_NAME" --draft=false
       env:
         GH_TOKEN: ${{ github.token }}
