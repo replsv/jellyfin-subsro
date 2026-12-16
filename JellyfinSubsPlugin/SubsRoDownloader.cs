@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.SubsRo.Exceptions;
 using Jellyfin.Plugin.SubsRo.Extensions;
 using Jellyfin.Plugin.SubsRo.Models;
 using Jellyfin.Plugin.SubsRo.Utilities;

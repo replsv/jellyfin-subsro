@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Jellyfin.Plugin.SubsRo.Converters;
+using Jellyfin.Plugin.SubsRo.Exceptions;
 using Jellyfin.Plugin.SubsRo.Models;
 using Jellyfin.Plugin.SubsRo.Utilities;
 using MediaBrowser.Common.Configuration;
