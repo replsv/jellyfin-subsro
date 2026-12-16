@@ -75,6 +75,8 @@ public sealed class SubsRoApiV1
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The search response.</returns>
     /// <exception cref="QuotaExceededException">The API quota is used up.</exception>
+    /// <exception cref="InvalidApiKeyException">The API key was refused.</exception>
+    /// <exception cref="ServiceUnavailableException">The API could not answer.</exception>
     public async Task<SearchResponse?> SearchSubtitlesAsync(
         SearchField searchField,
         string value,
@@ -123,6 +125,9 @@ public sealed class SubsRoApiV1
     /// <param name="apiKey">The API key.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The details response.</returns>
+    /// <exception cref="QuotaExceededException">The API quota is used up.</exception>
+    /// <exception cref="InvalidApiKeyException">The API key was refused.</exception>
+    /// <exception cref="ServiceUnavailableException">The API could not answer.</exception>
     public async Task<DetailsResponse?> GetSubtitleDetailsAsync(
         int id,
         string apiKey,
@@ -143,6 +148,8 @@ public sealed class SubsRoApiV1
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The subtitle archive stream.</returns>
     /// <exception cref="QuotaExceededException">The API quota is used up.</exception>
+    /// <exception cref="InvalidApiKeyException">The API key was refused.</exception>
+    /// <exception cref="ServiceUnavailableException">The API could not answer.</exception>
     public async Task<Stream?> DownloadSubtitleAsync(
         int id,
         string apiKey,
@@ -226,8 +233,7 @@ public sealed class SubsRoApiV1
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Error downloading subtitle {Id}", id);
-            return null;
+            throw new ServiceUnavailableException(null, innerException: ex);
         }
 
         using (response)
@@ -238,6 +244,7 @@ public sealed class SubsRoApiV1
                     .Content.ReadAsStringAsync(cancellationToken)
                     .ConfigureAwait(false);
                 ThrowIfQuotaExceeded(response, content, apiKey);
+                ApiErrors.ThrowIfRefused(response.StatusCode, content);
                 _logger.LogWarning(
                     "Failed to download subtitle {Id}: {StatusCode}",
                     id,
@@ -311,6 +318,8 @@ public sealed class SubsRoApiV1
     /// <param name="apiKey">The API key.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The quota response.</returns>
+    /// <exception cref="InvalidApiKeyException">The API key was refused.</exception>
+    /// <exception cref="ServiceUnavailableException">The API could not answer.</exception>
     public async Task<QuotaResponse?> GetQuotaAsync(
         string apiKey,
         CancellationToken cancellationToken
@@ -362,8 +371,7 @@ public sealed class SubsRoApiV1
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Error sending request to {Url}", url);
-            return null;
+            throw new ServiceUnavailableException(null, innerException: ex);
         }
 
         using (response)
@@ -371,6 +379,7 @@ public sealed class SubsRoApiV1
             if (!response.IsSuccessStatusCode)
             {
                 ThrowIfQuotaExceeded(response, content, apiKey);
+                ApiErrors.ThrowIfRefused(response.StatusCode, content);
                 _logger.LogWarning(
                     "API request failed: {StatusCode} - {Content}",
                     response.StatusCode,
@@ -419,15 +428,7 @@ public sealed class SubsRoApiV1
             content
         );
 
-        string? message = null;
-        try
-        {
-            message = JsonSerializer.Deserialize<BaseResponse>(content, JsonOptions)?.Message;
-        }
-        catch (JsonException)
-        {
-            // not JSON; keep the default message
-        }
+        var message = ApiErrors.ReadMessage(content);
 
         retryAfter ??= DefaultQuotaBackoff;
         lock (_quotaLock)

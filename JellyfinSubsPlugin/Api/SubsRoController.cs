@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net.Mime;
 using Jellyfin.Plugin.SubsRo.AutoDownload;
+using Jellyfin.Plugin.SubsRo.Exceptions;
 using Jellyfin.Plugin.SubsRo.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -118,6 +119,7 @@ public class SubsRoController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<QuotaResponse>> ValidateApiKey(
         [FromQuery, Required] string apiKey,
         CancellationToken cancellationToken
@@ -139,12 +141,28 @@ public class SubsRoController : ControllerBase
 
             if (quotaResponse == null)
             {
-                _logger.LogWarning("API key validation failed - invalid response");
-                return Unauthorized(new { error = "Invalid API key" });
+                _logger.LogWarning("API key validation failed - unexpected response");
+                return StatusCode(
+                    StatusCodes.Status502BadGateway,
+                    new { error = "Unexpected response from Subs.ro" }
+                );
             }
 
             _logger.LogInformation("API key validated successfully");
             return Ok(quotaResponse);
+        }
+        catch (InvalidApiKeyException)
+        {
+            _logger.LogWarning("API key validation failed - invalid API key");
+            return Unauthorized(new { error = "Invalid API key" });
+        }
+        catch (ServiceUnavailableException ex)
+        {
+            _logger.LogWarning("API key validation failed - {Message}", ex.Message);
+            return StatusCode(
+                StatusCodes.Status503ServiceUnavailable,
+                new { error = "Subs.ro is unavailable right now. Try again later." }
+            );
         }
         catch (Exception ex)
         {

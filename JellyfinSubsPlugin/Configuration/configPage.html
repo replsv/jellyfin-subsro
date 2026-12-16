@@ -312,7 +312,9 @@
                         }
                     }).then(function (response) {
                         if (!response.ok) {
-                            throw new Error('API key validation failed with status: ' + response.status);
+                            var error = new Error('API key validation failed with status: ' + response.status);
+                            error.status = response.status;
+                            throw error;
                         }
                         return response.json();
                     }).then(function (quotaData) {
@@ -324,7 +326,13 @@
                     }).catch(function (error) {
                         console.error('Error validating or saving API key:', error);
                         Dashboard.hideLoadingMsg();
-                        Dashboard.alert('Error: The API key appears to be invalid. Please check your API key and try again.');
+                        if (error.status === 401) {
+                            Dashboard.alert('Error: The API key appears to be invalid. Please check your API key and try again.');
+                        } else if (error.status >= 500) {
+                            Dashboard.alert('Error: Subs.ro is unavailable right now, so the API key could not be checked. Please try again later.');
+                        } else {
+                            Dashboard.alert('Error: The API key could not be saved. Please try again.');
+                        }
                     });
                 }).catch(function (error) {
                     console.error('Error loading configuration:', error);
