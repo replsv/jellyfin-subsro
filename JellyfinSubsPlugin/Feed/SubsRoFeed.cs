@@ -3,32 +3,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.Extensions.Logging;
 
-namespace Jellyfin.Plugin.SubsRo;
-
-/// <summary>
-/// A new or updated subtitle from the subs.ro RSS feed.
-/// </summary>
-/// <param name="SubtitleId">The subs.ro subtitle id.</param>
-/// <param name="ImdbId">The IMDb id, with the "tt" prefix.</param>
-/// <param name="IsSeries">Whether it came from the series feed.</param>
-/// <param name="Season">The season, if the title names one ("Sezonul 7").</param>
-/// <param name="Title">The title.</param>
-/// <param name="Published">When it was published or updated.</param>
-public record FeedItem(
-    int SubtitleId,
-    string ImdbId,
-    bool IsSeries,
-    int? Season,
-    string Title,
-    DateTimeOffset Published
-);
-
-/// <summary>
-/// One feed as read by <see cref="SubsRoFeed.ReadAsync"/>.
-/// </summary>
-/// <param name="Name">The feed's name, stable across versions (<c>movies</c>, <c>series</c>).</param>
-/// <param name="Items">The items, newest first, or null if the feed could not be read.</param>
-public record FeedRead(string Name, List<FeedItem>? Items);
+namespace Jellyfin.Plugin.SubsRo.Feed;
 
 /// <summary>
 /// Reads the subs.ro RSS feeds of the latest uploads. The API has no way to list new

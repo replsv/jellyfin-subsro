@@ -1,5 +1,6 @@
 using System.Text;
 using Jellyfin.Data.Enums;
+using Jellyfin.Plugin.SubsRo.Feed;
 using Jellyfin.Plugin.SubsRo.Models;
 using Jellyfin.Plugin.SubsRo.Utilities;
 using MediaBrowser.Controller.Entities;

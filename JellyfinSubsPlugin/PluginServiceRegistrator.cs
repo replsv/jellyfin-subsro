@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using Jellyfin.Plugin.SubsRo.AutoDownload;
+using Jellyfin.Plugin.SubsRo.Feed;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
 using MediaBrowser.Controller.Subtitles;
