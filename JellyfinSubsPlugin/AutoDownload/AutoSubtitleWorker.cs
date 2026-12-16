@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Jellyfin.Data.Enums;
+using Jellyfin.Plugin.SubsRo.Exceptions;
 using Jellyfin.Plugin.SubsRo.Utilities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Session;
@@ -220,6 +221,32 @@ public sealed class AutoSubtitleWorker : BackgroundService
             );
             return (null, true);
         }
+        catch (InvalidApiKeyException ex)
+        {
+            // Every item would fail the same way, so stop until the key is fixed or the wait is up
+            _state.Update(d =>
+            {
+                d.PausedUntil = DateTime.UtcNow + QuotaRetry;
+                d.PauseReason = ex.Message;
+            });
+            _logger.LogWarning(
+                "Subs.ro: {Message}; pausing {Count} queued items until {Until}",
+                ex.Message,
+                _state.Read(d => d.Queue.Count),
+                DateTime.Now + QuotaRetry
+            );
+            return (null, true);
+        }
+        catch (ServiceUnavailableException ex)
+        {
+            _logger.LogWarning(
+                "Subs.ro: {Message}; item {Id} is tried again later",
+                ex.Message,
+                itemId
+            );
+            Retry(itemId, TimeSpan.FromMinutes(30));
+            return (null, false);
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Subs.ro: Failed to process item {Id}", itemId);
@@ -423,6 +450,14 @@ public sealed class AutoSubtitleWorker : BackgroundService
         {
             _logger.LogInformation(
                 "Subs.ro: API quota used up ({Message}); {Item} is checked the next time it plays",
+                ex.Message,
+                name
+            );
+        }
+        catch (Exception ex) when (ex is InvalidApiKeyException or ServiceUnavailableException)
+        {
+            _logger.LogWarning(
+                "Subs.ro: {Message}; {Item} is checked the next time it plays",
                 ex.Message,
                 name
             );

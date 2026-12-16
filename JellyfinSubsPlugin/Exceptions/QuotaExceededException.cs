@@ -1,4 +1,4 @@
-namespace Jellyfin.Plugin.SubsRo;
+namespace Jellyfin.Plugin.SubsRo.Exceptions;
 
 /// <summary>
 /// Thrown when the Subs.ro API refuses a request because the quota or rate limit is used up.

@@ -1,3 +1,4 @@
+using Jellyfin.Plugin.SubsRo.Exceptions;
 using Jellyfin.Plugin.SubsRo.Extensions;
 using Jellyfin.Plugin.SubsRo.Models;
 using Jellyfin.Plugin.SubsRo.Utilities;
@@ -125,6 +126,15 @@ public sealed class SubsRoDownloader : ISubtitleProvider
             );
             return new SubtitleResponse();
         }
+        catch (Exception ex) when (ex is InvalidApiKeyException or ServiceUnavailableException)
+        {
+            _logger.LogWarning(
+                "Subs.ro: Could not download subtitle {Id}: {Message}",
+                subtitleId,
+                ex.Message
+            );
+            return new SubtitleResponse();
+        }
 
         if (archiveStream == null)
         {
@@ -196,6 +206,11 @@ public sealed class SubsRoDownloader : ISubtitleProvider
         catch (QuotaExceededException ex)
         {
             _logger.LogWarning("Subs.ro: Not searching, {Message}", ex.Message);
+            return Array.Empty<RemoteSubtitleInfo>();
+        }
+        catch (Exception ex) when (ex is InvalidApiKeyException or ServiceUnavailableException)
+        {
+            _logger.LogWarning("Subs.ro: Could not search: {Message}", ex.Message);
             return Array.Empty<RemoteSubtitleInfo>();
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
