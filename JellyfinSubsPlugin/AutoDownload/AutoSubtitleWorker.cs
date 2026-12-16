@@ -308,11 +308,19 @@ public sealed class AutoSubtitleWorker : BackgroundService
             return;
         }
 
+        var retryAfter = TimeSpan.FromDays(config.RetryNoMatchDays);
+
         // A subtitle saved before its reference track was ready gets checked now: playback
-        // makes Jellyfin extract the embedded tracks anyway
+        // makes Jellyfin extract the embedded tracks anyway. One that found nothing to compare
+        // waits as long as an item with no match.
         if (_state.Read(d => d.Unverified.Contains(e.Item.Id)))
         {
-            if (_inFlight.TryAdd(e.Item.Id, 0))
+            if (
+                !_state.Read(d =>
+                    d.VerifyTried.TryGetValue(e.Item.Id, out var at)
+                    && DateTime.UtcNow - at < retryAfter
+                ) && _inFlight.TryAdd(e.Item.Id, 0)
+            )
             {
                 _ = VerifyOnPlaybackAsync(e.Session.Id, e.Item.Id, e.Item.Name);
             }
@@ -322,7 +330,6 @@ public sealed class AutoSubtitleWorker : BackgroundService
 
         // Don't search again on every play for something subs.ro didn't have; a feed upload
         // for it or the retry interval clears that
-        var retryAfter = TimeSpan.FromDays(config.RetryNoMatchDays);
         if (
             !config.SearchOnPlayback
             || !_service.NeedsSubtitle(e.Item)

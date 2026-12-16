@@ -58,6 +58,10 @@ public class AutoStateData
     /// reference track wasn't ready in time; they are checked the next time they play.</summary>
     public HashSet<Guid> Unverified { get; set; } = [];
 
+    /// <summary>Gets or sets when checking an unverified item last found nothing to compare
+    /// against; it isn't tried again on playback until <c>RetryNoMatchDays</c> pass.</summary>
+    public Dictionary<Guid, DateTime> VerifyTried { get; set; } = [];
+
     /// <summary>Gets or sets the publish date of the newest feed item already handled, before it
     /// was kept per feed; read once as the starting point of feeds without their own.</summary>
     public DateTimeOffset? FeedWatermark { get; set; }

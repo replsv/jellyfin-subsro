@@ -370,10 +370,12 @@ public sealed class AutoSubtitleService
             if (timedOut)
             {
                 d.Unverified.Add(video.Id);
+                d.VerifyTried.Remove(video.Id);
             }
             else
             {
                 d.Unverified.Remove(video.Id);
+                d.VerifyTried.Remove(video.Id);
             }
         });
         _logger.LogInformation(
@@ -426,17 +428,24 @@ public sealed class AutoSubtitleService
             .ConfigureAwait(false);
 
         // Nothing to compare (metadata not ready, no results, downloads failed): that decides
-        // nothing about the saved subtitle, so keep it and check again next time
+        // nothing about the saved subtitle, so keep it. Empty searches aren't cached, so wait
+        // as long as after no match before searching for it again.
         if (candidates.Count == 0)
         {
+            _state.Update(d => d.VerifyTried[itemId] = DateTime.UtcNow);
             _logger.LogInformation(
-                "Subs.ro: Could not load candidates to check the Romanian subtitle of {Item}; keeping it",
-                video.Name
+                "Subs.ro: Could not load candidates to check the Romanian subtitle of {Item}; keeping it, checking again in {Days} days",
+                video.Name,
+                Config.RetryNoMatchDays
             );
             return VerifyOutcome.Unchanged;
         }
 
-        _state.Update(d => d.Unverified.Remove(itemId));
+        _state.Update(d =>
+        {
+            d.Unverified.Remove(itemId);
+            d.VerifyTried.Remove(itemId);
+        });
         var chosen = Choose(candidates, reference, video);
         if (chosen == null)
         {
@@ -617,6 +626,10 @@ public sealed class AutoSubtitleService
         // Saving doesn't rescan the item, so Jellyfin wouldn't list the new subtitle
         Refresh(video.Id);
 
+        // Record it before waiting below, so a shutdown during the wait can't leave a saved
+        // subtitle we know nothing about
+        _state.Update(d => d.Added[video.Id] = chosen.Ranked.Item.Id);
+
         // Replacing keeps the stream layout; a new file shifts it. Waiting here also keeps a
         // playback reload from fetching subtitles out of the stale cache.
         if (!replacing)
@@ -624,8 +637,6 @@ public sealed class AutoSubtitleService
             await ClearSubtitleCacheAfterRescanAsync(video, streams.Count, cancellationToken)
                 .ConfigureAwait(false);
         }
-
-        _state.Update(d => d.Added[video.Id] = chosen.Ranked.Item.Id);
     }
 
     /// <summary>
@@ -668,6 +679,10 @@ public sealed class AutoSubtitleService
                     );
                 }
             }
+        }
+        catch (OperationCanceledException)
+        {
+            // Shutting down; the cache is only a convenience, so let the caller record the save
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
