@@ -20,7 +20,7 @@ internal static class SubtitleItemExtensions
 
         foreach (var item in items)
         {
-            if (request.ContentType == VideoContentType.Episode && item.Type == "series")
+            if (request.ContentType == VideoContentType.Episode && item.Type == SubtitleType.Series)
             {
                 var episodeInfo = CreateEpisodeSubtitleInfo(item, request, providerName, logger);
                 if (episodeInfo != null)
@@ -28,7 +28,10 @@ internal static class SubtitleItemExtensions
                     results.Add(episodeInfo);
                 }
             }
-            else if (request.ContentType == VideoContentType.Episode && item.Type == "movie")
+            else if (
+                request.ContentType == VideoContentType.Episode
+                && item.Type == SubtitleType.Movie
+            )
             {
                 results.Add(CreateMovieTypeForEpisode(item, request, providerName));
             }
@@ -122,7 +125,7 @@ internal static class SubtitleItemExtensions
         var encodedFileName = Uri.EscapeDataString(mediaFileName);
         var displayName = item.Description ?? item.Title;
 
-        if (item.Type == "series")
+        if (item.Type == SubtitleType.Series)
         {
             var multiSeasonMatch = System.Text.RegularExpressions.Regex.Match(
                 item.Title ?? string.Empty,
