@@ -155,7 +155,7 @@ public class SubtitleItem
     /// Gets or sets the type (movie or series).
     /// </summary>
     [JsonPropertyName("type")]
-    public string? Type { get; set; }
+    public SubtitleType Type { get; set; }
 }
 
 /// <summary>

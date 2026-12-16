@@ -12,15 +12,15 @@ internal static partial class SubtitleRanker
     /// <summary>Score for a result that passed the basic title/season filters.</summary>
     public const int BaseScore = 20;
 
-    private static readonly (string Source, Regex Pattern)[] Sources =
+    private static readonly (ReleaseSource Source, Regex Pattern)[] Sources =
     [
-        ("bluray", SourceBluRayRegex()),
-        ("webrip", SourceWebRipRegex()),
-        ("webdl", SourceWebDlRegex()),
-        ("hdtv", SourceHdtvRegex()),
-        ("dvd", SourceDvdRegex()),
-        ("hdrip", SourceHdRipRegex()),
-        ("cam", SourceCamRegex()),
+        (ReleaseSource.BluRay, SourceBluRayRegex()),
+        (ReleaseSource.WebRip, SourceWebRipRegex()),
+        (ReleaseSource.WebDl, SourceWebDlRegex()),
+        (ReleaseSource.Hdtv, SourceHdtvRegex()),
+        (ReleaseSource.Dvd, SourceDvdRegex()),
+        (ReleaseSource.HdRip, SourceHdRipRegex()),
+        (ReleaseSource.Cam, SourceCamRegex()),
     ];
 
     public static int GetScore(
@@ -46,15 +46,17 @@ internal static partial class SubtitleRanker
         if (!string.IsNullOrEmpty(mediaFileName))
         {
             // Descriptions often list several releases ("pentru BluRay & WEB-DL")
-            var mediaSource = DetectSource(mediaFileName);
             var subSources = DetectSources(text);
-            if (mediaSource != null && subSources.Contains(mediaSource))
+            if (DetectSource(mediaFileName) is { } mediaSource)
             {
-                score += 35;
-            }
-            else if (mediaSource != null && subSources.Count > 0)
-            {
-                score -= 10;
+                if (subSources.Contains(mediaSource))
+                {
+                    score += 35;
+                }
+                else if (subSources.Count > 0)
+                {
+                    score -= 10;
+                }
             }
 
             var group = ReleaseGroup(mediaFileName);
@@ -81,7 +83,7 @@ internal static partial class SubtitleRanker
         // movie, and a series spans several years while subs.ro keeps its first-air year, so
         // a series archive found for a movie request is skipped too. A wrong year only lowers
         // the score; subs.ro's year is sometimes simply off.
-        if (year.HasValue && item.Year.HasValue && item.Type != "series")
+        if (year.HasValue && item.Year.HasValue && item.Type != SubtitleType.Series)
         {
             var diff = Math.Abs(year.Value - item.Year.Value);
             score +=
@@ -136,10 +138,10 @@ internal static partial class SubtitleRanker
         return false;
     }
 
-    internal static List<string> DetectSources(string text) =>
+    internal static List<ReleaseSource> DetectSources(string text) =>
         Sources.Where(s => s.Pattern.IsMatch(text)).Select(s => s.Source).ToList();
 
-    internal static string? DetectSource(string text)
+    internal static ReleaseSource? DetectSource(string text)
     {
         foreach (var (source, pattern) in Sources)
         {

@@ -12,7 +12,7 @@ public class SubtitleRankerTests
         string? description = null,
         string? title = "Movie",
         int? year = null,
-        string type = "movie"
+        SubtitleType type = SubtitleType.Movie
     ) =>
         new()
         {
@@ -130,7 +130,7 @@ public class SubtitleRankerTests
     [Fact]
     public void SeriesArchive_IsNotComparedByYear()
     {
-        var item = Item(year: 1999, type: "series");
+        var item = Item(year: 1999, type: SubtitleType.Series);
 
         Assert.Equal(20, Movie(item, file: null, year: 2024));
     }
@@ -138,19 +138,19 @@ public class SubtitleRankerTests
     [Fact]
     public void Episode_OutsidePackRange_IsHidden()
     {
-        Assert.True(Episode(Item("Sezonul 2, ep. 1-3", type: "series"), 2, 5) < 0);
+        Assert.True(Episode(Item("Sezonul 2, ep. 1-3", type: SubtitleType.Series), 2, 5) < 0);
     }
 
     [Fact]
     public void Episode_InsidePackRange_IsListed()
     {
-        Assert.Equal(20, Episode(Item("Sezonul 2, ep. 1-3", type: "series"), 2, 3));
+        Assert.Equal(20, Episode(Item("Sezonul 2, ep. 1-3", type: SubtitleType.Series), 2, 3));
     }
 
     [Fact]
     public void Episode_ItemYearIsNeverUsed()
     {
-        var item = Item("Sezonul 2", year: 1999, type: "series");
+        var item = Item("Sezonul 2", year: 1999, type: SubtitleType.Series);
 
         Assert.Equal(20, Episode(item, 2, 1));
     }
@@ -190,16 +190,16 @@ public class SubtitleRankerTests
     }
 
     [Theory]
-    [InlineData("Movie.2024.1080p.BluRay.x264-GRP", "bluray")]
-    [InlineData("Movie.2024.BDRip.x264-GRP", "bluray")]
-    [InlineData("Movie.2024.1080p.WEBRip.x264-GRP", "webrip")]
-    [InlineData("Movie.2024.1080p.WEB-DL.x264-GRP", "webdl")]
-    [InlineData("Movie.2024.1080p.WEB.H264-GRP", "webdl")]
-    [InlineData("Movie.2024.1080p.AMZN.x264-GRP", "webdl")]
-    [InlineData("Show.S01E01.HDTV.x264-GRP", "hdtv")]
-    [InlineData("Movie.2024.DVDRip.x264-GRP", "dvd")]
+    [InlineData("Movie.2024.1080p.BluRay.x264-GRP", ReleaseSource.BluRay)]
+    [InlineData("Movie.2024.BDRip.x264-GRP", ReleaseSource.BluRay)]
+    [InlineData("Movie.2024.1080p.WEBRip.x264-GRP", ReleaseSource.WebRip)]
+    [InlineData("Movie.2024.1080p.WEB-DL.x264-GRP", ReleaseSource.WebDl)]
+    [InlineData("Movie.2024.1080p.WEB.H264-GRP", ReleaseSource.WebDl)]
+    [InlineData("Movie.2024.1080p.AMZN.x264-GRP", ReleaseSource.WebDl)]
+    [InlineData("Show.S01E01.HDTV.x264-GRP", ReleaseSource.Hdtv)]
+    [InlineData("Movie.2024.DVDRip.x264-GRP", ReleaseSource.Dvd)]
     [InlineData("Movie.2024.x264-GRP", null)]
-    public void DetectSource(string text, string? expected)
+    public void DetectSource(string text, ReleaseSource? expected)
     {
         Assert.Equal(expected, SubtitleRanker.DetectSource(text));
     }
@@ -207,7 +207,10 @@ public class SubtitleRankerTests
     [Fact]
     public void DetectSources_ReturnsEveryMatch()
     {
-        Assert.Equal(["bluray", "webdl"], SubtitleRanker.DetectSources("BluRay & WEB-DL"));
+        Assert.Equal(
+            [ReleaseSource.BluRay, ReleaseSource.WebDl],
+            SubtitleRanker.DetectSources("BluRay & WEB-DL")
+        );
     }
 }
 
