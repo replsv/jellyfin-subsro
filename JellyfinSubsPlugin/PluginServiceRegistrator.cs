@@ -1,4 +1,6 @@
 using System.Net.Http.Headers;
+using Jellyfin.Plugin.SubsRo.AutoDownload;
+using Jellyfin.Plugin.SubsRo.Feed;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
 using MediaBrowser.Controller.Subtitles;
@@ -43,6 +45,13 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         );
 
         serviceCollection.AddSingleton<SubsRoApiV1>();
-        serviceCollection.AddSingleton<ISubtitleProvider, SubsRoDownloader>();
+        serviceCollection.AddSingleton<SubsRoDownloader>();
+        serviceCollection.AddSingleton<ISubtitleProvider>(sp =>
+            sp.GetRequiredService<SubsRoDownloader>()
+        );
+        serviceCollection.AddSingleton<SubsRoFeed>();
+        serviceCollection.AddSingleton<AutoState>();
+        serviceCollection.AddSingleton<AutoSubtitleService>();
+        serviceCollection.AddHostedService<AutoSubtitleWorker>();
     }
 }

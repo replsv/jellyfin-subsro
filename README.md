@@ -87,6 +87,32 @@ perfect match** on, only a result marked as one.
 Searches that find results are cached for 1 hour and downloaded archives for 1 day, since
 each request counts against the API quota.
 
+### Automatic Romanian Subtitles
+
+The plugin can add Romanian subtitles on its own. It's off by default, since it uses API quota
+by itself - turn on **Add Romanian subtitles automatically** in Dashboard → Plugins → Subs.ro:
+
+- **New uploads:** every hour it reads the subs.ro RSS feeds of new subtitles and adds them to
+  matching movies and episodes in your library (episodes of the season the upload names).
+  Reading the feeds uses no API quota. The feeds only show the latest 20 uploads, so after the
+  server was off for a while some may be missed; **Scan the library when uploads were missed**
+  then scans the whole library, at most once a day. It's off by default.
+- **New media:** movies and episodes you add are checked 10 minutes after they appear.
+- **Playback:** when something without a Romanian subtitle starts playing, it is searched right
+  away. If one is found, the player reloads at the same position so it shows in the subtitle menu;
+  it is switched on only for users whose preferred subtitle language is Romanian. Items that
+  had no match aren't searched again on playback for the same number of days as library scans.
+- **Whole library:** run **Find missing Romanian subtitles** under Scheduled Tasks, or use the
+  button on the plugin page.
+
+Results are ranked as described under Matching. When the file has another text subtitle
+(English preferred), the top candidates are compared with it and the one whose timing lines up
+is picked; a constant delay or a 23.976/25 fps difference is corrected. When that track
+isn't ready in time, the best ranked subtitle is saved and checked the next time it plays.
+
+When the API quota runs out, the queue pauses and continues automatically once requests go
+through again.
+
 ## Building from Source
 
 ### Prerequisites
