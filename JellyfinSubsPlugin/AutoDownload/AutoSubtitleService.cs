@@ -318,6 +318,19 @@ public sealed class AutoSubtitleService
             return new ProcessResult(ProcessOutcome.Skipped);
         }
 
+        // A new item is listed before Jellyfin has read its file. Until then it shows no
+        // streams at all, so an embedded Romanian subtitle would be missed and a second one
+        // added, with no track to check its sync against. A .strm file is never read ahead
+        // of playback, so there is nothing to wait for.
+        if (!video.IsShortcut && !HasMediaInfo(GetStreams(itemId)))
+        {
+            _logger.LogInformation(
+                "Subs.ro: Jellyfin hasn't read the streams of {Item} yet; trying again later",
+                video.Path
+            );
+            return new ProcessResult(ProcessOutcome.NotReady);
+        }
+
         if (HasRomanianSubtitle(video))
         {
             return new ProcessResult(ProcessOutcome.AlreadyHas);
@@ -452,10 +465,9 @@ public sealed class AutoSubtitleService
             var saved = FindRomanianSubtitle(GetStreams(itemId).Where(s => s.IsExternal));
             if (saved != null)
             {
-                var before = GetStreams(itemId).Count;
                 await _subtitleManager.DeleteSubtitles(video, saved.Index).ConfigureAwait(false);
                 Refresh(itemId);
-                await ClearSubtitleCacheAfterRescanAsync(video, before, cancellationToken)
+                await ClearSubtitleCacheAfterRescanAsync(video, false, cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -607,8 +619,7 @@ public sealed class AutoSubtitleService
             );
         }
 
-        var streams = GetStreams(video.Id);
-        var replacing = FindRomanianSubtitle(streams.Where(s => s.IsExternal)) != null;
+        var replacing = HasExternalRomanian(video.Id);
 
         // Saving over an earlier one replaces it, as the file name only depends on the language
         await _subtitleManager
@@ -634,7 +645,7 @@ public sealed class AutoSubtitleService
         // playback reload from fetching subtitles out of the stale cache.
         if (!replacing)
         {
-            await ClearSubtitleCacheAfterRescanAsync(video, streams.Count, cancellationToken)
+            await ClearSubtitleCacheAfterRescanAsync(video, true, cancellationToken)
                 .ConfigureAwait(false);
         }
     }
@@ -648,15 +659,20 @@ public sealed class AutoSubtitleService
     /// that cache, only <see cref="IPathManager.GetSubtitleFolderPath"/> to find it (checked
     /// against Jellyfin 10.11).
     /// </summary>
+    /// <param name="video">The video.</param>
+    /// <param name="externalExpected">Whether the rescan should list an external Romanian
+    /// subtitle (one was saved) or none (it was removed). The stream count isn't watched
+    /// instead, as it also changes when Jellyfin reads the file for other reasons.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     private async Task ClearSubtitleCacheAfterRescanAsync(
         Video video,
-        int streamCountBefore,
+        bool externalExpected,
         CancellationToken cancellationToken
     )
     {
         try
         {
-            for (var i = 0; i < 30 && GetStreams(video.Id).Count == streamCountBefore; i++)
+            for (var i = 0; i < 30 && HasExternalRomanian(video.Id) != externalExpected; i++)
             {
                 await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
             }
@@ -809,6 +825,18 @@ public sealed class AutoSubtitleService
     /// <returns>The first Romanian subtitle stream, or null.</returns>
     public static MediaStream? FindRomanianSubtitle(IEnumerable<MediaStream> streams) =>
         streams.FirstOrDefault(s => s.Type == MediaStreamType.Subtitle && IsRomanian(s));
+
+    /// <summary>
+    /// Whether Jellyfin has read the file: it then lists the video or audio stream. Before
+    /// that an item has no streams, which says nothing about the subtitles in the file.
+    /// </summary>
+    /// <param name="streams">The item's streams.</param>
+    /// <returns>True if the file's streams are known.</returns>
+    public static bool HasMediaInfo(IEnumerable<MediaStream> streams) =>
+        streams.Any(s => s.Type is MediaStreamType.Video or MediaStreamType.Audio);
+
+    private bool HasExternalRomanian(Guid itemId) =>
+        FindRomanianSubtitle(GetStreams(itemId).Where(s => s.IsExternal)) != null;
 
     /// <summary>
     /// Whether a language code means Romanian.

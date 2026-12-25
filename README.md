@@ -97,7 +97,9 @@ by itself - turn on **Add Romanian subtitles automatically** in Dashboard → Pl
   Reading the feeds uses no API quota. The feeds only show the latest 20 uploads, so after the
   server was off for a while some may be missed; **Scan the library when uploads were missed**
   then scans the whole library, at most once a day. It's off by default.
-- **New media:** movies and episodes you add are checked 10 minutes after they appear.
+- **New media:** movies and episodes you add are checked 10 minutes after they appear. If
+  Jellyfin hasn't read the file by then (a large batch over a slow mount), they are checked
+  again later, so a Romanian subtitle inside the file is seen first.
 - **Playback:** when something without a Romanian subtitle starts playing, it is searched right
   away. If one is found, the player reloads at the same position so it shows in the subtitle menu;
   it is switched on only for users whose preferred subtitle language is Romanian. Items that
