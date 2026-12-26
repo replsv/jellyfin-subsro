@@ -1,8 +1,10 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.SubsRo.Utilities;
 
-internal static class SubtitleMatchingHelper
+internal static partial class SubtitleMatchingHelper
 {
     private static readonly string[] ReleaseFormats =
     [
@@ -28,6 +30,7 @@ internal static class SubtitleMatchingHelper
 
     public static string? FindBestEpisodeMatch(
         List<string> fileNames,
+        int? seasonNumber,
         int episodeNumber,
         string? mediaFileName = null,
         ILogger? logger = null
@@ -35,6 +38,16 @@ internal static class SubtitleMatchingHelper
     {
         if (fileNames.Count == 0)
         {
+            return null;
+        }
+
+        // A pack of several seasons has one file per season for each episode number
+        fileNames = fileNames
+            .Where(f => seasonNumber == null || (SeasonOf(f) ?? seasonNumber) == seasonNumber)
+            .ToList();
+        if (fileNames.Count == 0)
+        {
+            logger?.LogDebug("No file for season {Season} in the archive", seasonNumber);
             return null;
         }
 
@@ -212,6 +225,46 @@ internal static class SubtitleMatchingHelper
 
         return FindClosestMatch(fileNames, finalTarget);
     }
+
+    /// <summary>
+    /// Gets the season an archive entry belongs to: the one its folder names ("Show.S02.WEB-DL",
+    /// "Sezonul 2"), or else its file name ("S02E05", "2x05"). The folder comes first because
+    /// the files of a later season are sometimes all named S01.
+    /// </summary>
+    /// <param name="entryName">The entry's path in the archive.</param>
+    /// <returns>The season, or null if the entry names none.</returns>
+    internal static int? SeasonOf(string entryName)
+    {
+        var parts = entryName.Split('/', '\\');
+        var match = parts
+            .SkipLast(1)
+            .Reverse()
+            .Where(folder => !SeveralSeasonsRegex().IsMatch(folder))
+            .Select(folder => SeasonFolderRegex().Match(folder))
+            .Append(SeasonEpisodeRegex().Match(parts[^1]))
+            .FirstOrDefault(m => m.Success);
+        return match == null
+            ? null
+            : int.Parse(match.Groups["season"].Value, CultureInfo.InvariantCulture);
+    }
+
+    [GeneratedRegex(
+        @"(?<![a-z0-9])(?:sezon(?:ul)?|season|s)[ ._-]*(?<season>\d{1,2})(?!\d)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
+    )]
+    private static partial Regex SeasonFolderRegex();
+
+    [GeneratedRegex(
+        @"(?<![a-z0-9])(?:sezoanele|seasons?|s)[ ._-]*\d{1,2} ?- ?s?\d{1,2}(?!\d)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
+    )]
+    private static partial Regex SeveralSeasonsRegex();
+
+    [GeneratedRegex(
+        @"(?<![a-z0-9])s(?<season>\d{1,2})[ ._-]?e\d|(?<!\d)(?<season>\d{1,2})x\d{2}(?!\d)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
+    )]
+    private static partial Regex SeasonEpisodeRegex();
 
     /// <summary>
     /// Finds the best matching subtitle file for a movie.
