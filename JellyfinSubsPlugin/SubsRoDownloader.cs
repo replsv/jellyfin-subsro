@@ -249,7 +249,7 @@ public sealed class SubsRoDownloader : ISubtitleProvider
             : Path.GetFileNameWithoutExtension(request.MediaPath);
 
         var ranked = items
-            // A title search for a series also finds films of a similar name
+            // A title search for a series also finds movies of a similar name
             .Where(item => !isEpisode || searchField.IsId() || item.Type == SubtitleType.Series)
             .Select(item =>
                 (

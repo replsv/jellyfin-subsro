@@ -107,12 +107,12 @@ internal static class ArchiveExtractor
         var fileNames = subtitleFiles.Select(f => f.entryKey).ToList();
         string? bestMatch = null;
 
-        if (episodeNumber.HasValue)
+        if (seasonNumber is { } season && episodeNumber is { } episode)
         {
             bestMatch = SubtitleMatchingHelper.FindBestEpisodeMatch(
                 fileNames,
-                seasonNumber,
-                episodeNumber.Value,
+                season,
+                episode,
                 mediaFileName,
                 logger
             );

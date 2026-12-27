@@ -30,7 +30,7 @@ internal static partial class SubtitleMatchingHelper
 
     public static string? FindBestEpisodeMatch(
         List<string> fileNames,
-        int? seasonNumber,
+        int seasonNumber,
         int episodeNumber,
         string? mediaFileName = null,
         ILogger? logger = null
@@ -43,7 +43,7 @@ internal static partial class SubtitleMatchingHelper
 
         // A pack of several seasons has one file per season for each episode number
         fileNames = fileNames
-            .Where(f => seasonNumber == null || (SeasonOf(f) ?? seasonNumber) == seasonNumber)
+            .Where(f => SeasonOf(f) is not { } season || season == seasonNumber)
             .ToList();
         if (fileNames.Count == 0)
         {
@@ -54,24 +54,13 @@ internal static partial class SubtitleMatchingHelper
         var filesWithEpisodes = new List<(string fileName, int extractedEpisode)>();
         foreach (var fileName in fileNames)
         {
-            var match = System.Text.RegularExpressions.Regex.Match(
-                fileName,
-                @"[Ss](\d+)[Ee](\d+)",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase
-            );
-
-            if (match.Success && match.Groups.Count >= 3)
+            // Only the file name: a folder such as "Show.S01E01-E08" would name the wrong episode
+            var match = SeasonEpisodeRegex().Match(fileName.Split('/', '\\')[^1]);
+            if (match.Success)
             {
-                var episodeStr = match.Groups[2].Value;
-                if (int.TryParse(episodeStr, out var ep))
-                {
-                    filesWithEpisodes.Add((fileName, ep));
-                    logger?.LogDebug(
-                        "Extracted episode {Episode} from file: {FileName}",
-                        ep,
-                        fileName
-                    );
-                }
+                var ep = int.Parse(match.Groups["episode"].Value, CultureInfo.InvariantCulture);
+                filesWithEpisodes.Add((fileName, ep));
+                logger?.LogDebug("Extracted episode {Episode} from file: {FileName}", ep, fileName);
             }
         }
 
@@ -255,13 +244,13 @@ internal static partial class SubtitleMatchingHelper
     private static partial Regex SeasonFolderRegex();
 
     [GeneratedRegex(
-        @"(?<![a-z0-9])(?:sezoanele|seasons?|s)[ ._-]*\d{1,2} ?- ?s?\d{1,2}(?!\d)",
+        @"(?<![a-z0-9])(?:sezoanele|sezon(?:ul|ele)|seasons?|s)[ ._-]*\d{1,2} ?- ?s?\d{1,2}(?![a-z0-9])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
     )]
     private static partial Regex SeveralSeasonsRegex();
 
     [GeneratedRegex(
-        @"(?<![a-z0-9])s(?<season>\d{1,2})[ ._-]?e\d|(?<!\d)(?<season>\d{1,2})x\d{2}(?!\d)",
+        @"(?<![a-z0-9])s(?<season>\d{1,2})[ ._-]?e(?<episode>\d{1,3})(?!\d)|(?<!\d)(?<season>\d{1,2})x(?<episode>\d{2})(?!\d)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
     )]
     private static partial Regex SeasonEpisodeRegex();

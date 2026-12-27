@@ -16,6 +16,9 @@ public class SubtitleMatchingHelperTests
     [InlineData("Show - 3x07 - Title.srt", 3)]
     [InlineData("Sezonul 4/Episodul 05.srt", 4)]
     [InlineData("Show.S03-2160p/Episodul 01.srt", 3)]
+    [InlineData("Show - Sezonul 1-3/Show.S02E05.srt", 2)]
+    [InlineData("Show.S02-10bit/Its.Subtitle.S01E05.srt", 2)]
+    [InlineData("Show.S02\\Its.Subtitle.S01E05.srt", 2)]
     [InlineData("Show.5.1x264.1920x1080.srt", null)]
     [InlineData("Episodul 05.srt", null)]
     public void SeasonOf_ReadsFolderBeforeFileName(string entry, int? season) =>
@@ -45,6 +48,28 @@ public class SubtitleMatchingHelperTests
                 2,
                 5,
                 Media
+            )
+        );
+
+    [Fact]
+    public void FolderThatNamesAnEpisode_IsIgnoredForTheEpisode() =>
+        Assert.Equal(
+            "Show.S01E01-E08/Show.S01E01.srt",
+            SubtitleMatchingHelper.FindBestEpisodeMatch(
+                ["Show.S01E01-E08/Show.S01E05.srt", "Show.S01E01-E08/Show.S01E01.srt"],
+                1,
+                1
+            )
+        );
+
+    [Fact]
+    public void SeasonByEpisodeNames_MatchTheEpisode() =>
+        Assert.Equal(
+            "Show - 2x05 - The Longer Title.srt",
+            SubtitleMatchingHelper.FindBestEpisodeMatch(
+                ["Show - 2x04.srt", "Show - 2x05 - The Longer Title.srt", "Show - 2x06.srt"],
+                2,
+                5
             )
         );
 
