@@ -11,6 +11,7 @@ internal static class ArchiveExtractor
 
     public static async Task<SubtitleFile?> ExtractFromZipAsync(
         Stream archiveStream,
+        int? seasonNumber,
         int? episodeNumber,
         string? mediaFileName,
         ILogger logger,
@@ -25,6 +26,7 @@ internal static class ArchiveExtractor
         );
         return await ProcessSubtitleFilesAsync(
             subtitleFiles,
+            seasonNumber,
             episodeNumber,
             mediaFileName,
             logger,
@@ -34,6 +36,7 @@ internal static class ArchiveExtractor
 
     public static async Task<SubtitleFile?> ExtractFromRarAsync(
         Stream archiveStream,
+        int? seasonNumber,
         int? episodeNumber,
         string? mediaFileName,
         ILogger logger,
@@ -48,6 +51,7 @@ internal static class ArchiveExtractor
         );
         return await ProcessSubtitleFilesAsync(
             subtitleFiles,
+            seasonNumber,
             episodeNumber,
             mediaFileName,
             logger,
@@ -78,6 +82,7 @@ internal static class ArchiveExtractor
 
     private static async Task<SubtitleFile?> ProcessSubtitleFilesAsync(
         List<(string entryKey, Func<Stream> openStream)> subtitleFiles,
+        int? seasonNumber,
         int? episodeNumber,
         string? mediaFileName,
         ILogger logger,
@@ -102,11 +107,12 @@ internal static class ArchiveExtractor
         var fileNames = subtitleFiles.Select(f => f.entryKey).ToList();
         string? bestMatch = null;
 
-        if (episodeNumber.HasValue)
+        if (seasonNumber is { } season && episodeNumber is { } episode)
         {
             bestMatch = SubtitleMatchingHelper.FindBestEpisodeMatch(
                 fileNames,
-                episodeNumber.Value,
+                season,
+                episode,
                 mediaFileName,
                 logger
             );
